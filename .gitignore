@@ -1,0 +1,27 @@
+# Local datasets and temporary notes (never commit raw datasets or personal notes)
+data/
+notes_delete_after/
+artifacts/
+
+# Python / uv / test caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Model weights and large binary artifacts
+*.parquet
+*.onnx
+*.safetensors
+*.bin
+*.pt
+
+# Environment / secrets
+.env
+.env.*
+!.env.example

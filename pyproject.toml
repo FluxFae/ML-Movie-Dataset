@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ml-movie-data"
+version = "0.1.0"
+description = "MLOps datasets, training, evaluation, and RAG pipelines for a TMDB movie portfolio with ISTQB CT-AI v2 quality gates."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0.0",
+    "pandas>=2.2.0",
+    "pyarrow>=18.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+recommender = [
+    "scipy>=1.14.0",
+    "scikit-learn>=1.5.0",
+]
+sentiment = [
+    "torch>=2.5.0",
+    "transformers>=4.46.0",
+    "datasets>=3.1.0",
+    "onnxruntime>=1.20.0",
+]
+rag = [
+    "sentence-transformers>=3.3.0",
+    "psycopg[binary]>=3.2.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ml_movie_data"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
