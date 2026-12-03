@@ -15,8 +15,8 @@
 
 ## Tasks
 
-- [ ] `T1` | Specs: `S1` | Route: inline (single bootstrap unit) | Commit: pending — Bootstrap git repo, `.gitignore`, `pyproject.toml` (`uv`), package skeleton, `README.md`, and smoke test.
-- [ ] `T2` | Specs: `S2`, `S6` | Route: inline (single catalog unit) | Commit: pending — Build and test Master Catalog join pipeline (`ml-latest` + `ml_belief_2024` + `MovieSummaries`) with CT-AI data-quality tests and run on full local datasets.
+- [x] `T1` | Specs: `S1` | Route: inline (single bootstrap unit) | Commit: `9d6a3d8` — Bootstrap git repo, `.gitignore`, `pyproject.toml` (`uv`), package skeleton, `README.md`, and smoke test.
+- [x] `T2` | Specs: `S2`, `S6` | Route: inline (single catalog unit) | Commit: `f10ab0a` — Build and test Master Catalog join pipeline (`ml-latest` + `ml_belief_2024` + `MovieSummaries`) with CT-AI data-quality tests and run on full local datasets.
 - [ ] `T3` | Specs: `S2`, `S6` | Route: inline | Commit: pending — Build and test Wikipedia CC-BY-SA modern plot enrichment (2013–2026) with caching, attribution, and Data Card.
 - [ ] `T4` | Specs: `S3`, `S6` | Route: inline | Commit: pending — Build and test Recommender pipeline (temporal split, baseline + collaborative filtering, UI metrics JSON, CT-AI leakage & baseline gates).
 - [ ] `T5` | Specs: `S4`, `S6` | Route: inline | Commit: pending — Build and test Sentiment pipeline (ACL-IMDB fine-tuning, ONNX INT8 export, Unsloth QLoRA benchmark, CT-AI metamorphic/adversarial tests, HF Space FastAPI app).
@@ -29,3 +29,4 @@
 - **L2**: Engram configured independently for `prj-ml-movie-data` via `engram init prj-ml-movie-data` (`.engram/config.json`); never merge or mix with `prj-ml-movie`.
 - **L3**: Stack & free-tier hosting decided: Python + `uv` + `pytest` + `ruff`; Neon `pgvector` for RAG vectors & precomputed recommender tables; HF Space CPU Free (FastAPI + ONNX INT8) for sentiment; Cloudflare Workers AI (`@cf/google/embeddinggemma-2`) + Gemma 4 API for RAG query embeddings & generation; local RTX 5070 8GB + Unsloth for training and QLoRA benchmark.
 - **L4**: User approved enriching modern plots via Wikipedia CC-BY-SA and starting ODD ("podemos enriquecer tramas modernas, ya teniendo todos los datos, arrancamos.").
+- **L5**: T1 (`9d6a3d8`) and T2 (`f10ab0a`) completed & verified (`pytest`: 6 passed, `ruff`: clean). Full catalog build (`artifacts/catalog/catalog_join_report.json`): 85,600 unique `tmdb_id` movies (`exact_year_matches`: 22,790, `year_plus_minus_1_matches`: 1,858, `with_plot_summary_count`: 17,473, `missing_plot_2013_plus_count`: 28,447, `belief2024_without_tmdb_count`: 18,602).
