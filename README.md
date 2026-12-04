@@ -50,6 +50,23 @@ uv sync --extra dev --extra recommender
   --top-k-export 20
 ```
 
+## Plot RAG Pipeline & pgvector Index
+
+Chunk the Top-N plots by rating count, embed them with `google/embeddinggemma-2` (mean pooling, L2-normalised, model-card retrieval prompts), export the artifacts, and enforce the ISTQB CT-AI v2 RAG gates (retrieval quality, chunk transparency, embedding stability). The Neon schema is [rag_schema.sql](src/ml_movie_data/rag/rag_schema.sql): generations are written under a fresh name and promoted by alias.
+
+```bash
+uv sync --extra dev --extra rag
+.venv/Scripts/python.exe -m ml_movie_data.rag.build_rag_index \
+  --catalog artifacts/catalog/master_catalog_enriched.parquet \
+  --out-dir artifacts/rag \
+  --top-n 5000
+
+# Re-run every gate from the exported artifacts, no GPU or model needed
+.venv/Scripts/python.exe -m ml_movie_data.rag.build_rag_index \
+  --out-dir artifacts/rag \
+  --gates-only
+```
+
 ## Development
 
 ```bash
