@@ -21,6 +21,8 @@ from ml_movie_data.rag.chunking import (
 from ml_movie_data.rag.embedder import (
     DEFAULT_BATCH_SIZE,
     DEFAULT_MODEL_ID,
+    DEFAULT_PRECISION,
+    SUPPORTED_PRECISIONS,
     EmbeddingGemmaEncoder,
     TextEncoder,
     build_document_text,
@@ -259,6 +261,12 @@ def main() -> None:
     parser.add_argument("--model-id", default=DEFAULT_MODEL_ID)
     parser.add_argument("--device", default=None, help="torch device, e.g. cuda or cpu")
     parser.add_argument(
+        "--precision",
+        default=DEFAULT_PRECISION,
+        choices=sorted(SUPPORTED_PRECISIONS),
+        help="Encoder precision; fp32 keeps vectors independent of batch composition",
+    )
+    parser.add_argument(
         "--min-recall",
         type=float,
         default=DEFAULT_MIN_RECALL_AT_10,
@@ -282,7 +290,9 @@ def main() -> None:
         return
 
     catalog_df = pd.read_parquet(args.catalog)
-    encoder = EmbeddingGemmaEncoder(model_id=args.model_id, device=args.device)
+    encoder = EmbeddingGemmaEncoder(
+        model_id=args.model_id, device=args.device, precision=args.precision
+    )
     cases: list[dict[str, Any]] = []
     chunks, embeddings, metrics = run_rag_pipeline(
         catalog_df,
