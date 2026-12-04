@@ -531,9 +531,7 @@ def recompute_metric_gates(payload: dict[str, Any]) -> dict[str, Any]:
     baseline_metrics = models["tfidf_baseline"]
 
     f1_delta = round(abs(float(onnx_metrics["f1"]) - float(pytorch_metrics["f1"])), 6)
-    acc_delta = round(
-        abs(float(onnx_metrics["accuracy"]) - float(pytorch_metrics["accuracy"])), 6
-    )
+    acc_delta = round(abs(float(onnx_metrics["accuracy"]) - float(pytorch_metrics["accuracy"])), 6)
 
     return {
         "baseline_beat_gate": check_baseline_beat_gate(onnx_metrics, baseline_metrics),

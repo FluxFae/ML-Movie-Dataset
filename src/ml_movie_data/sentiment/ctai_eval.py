@@ -264,9 +264,7 @@ def build_adversarial_cases(
         raise ValueError("count must be positive")
 
     candidate_idx = [
-        idx
-        for idx, text in enumerate(reviews)
-        if text.strip() and _CONTRAST_MARKER_RE.search(text)
+        idx for idx, text in enumerate(reviews) if text.strip() and _CONTRAST_MARKER_RE.search(text)
     ]
     if len(candidate_idx) > count:
         rng = random.Random(random_state)
@@ -276,7 +274,6 @@ def build_adversarial_cases(
         (f"generated_contrast_{position:03d}", reviews[idx], int(labels[idx]))
         for position, idx in enumerate(candidate_idx)
     )
-
 
 
 def compute_classification_metrics(y_true: list[int], y_pred: list[int]) -> dict[str, Any]:
@@ -420,9 +417,7 @@ def run_ctai_behavioral_suite(
         "passed": passed,
         "overall_passed": overall_passed,
         "overall_total": overall_total,
-        "overall_pass_rate": round(overall_passed / overall_total, 4)
-        if overall_total
-        else 0.0,
+        "overall_pass_rate": round(overall_passed / overall_total, 4) if overall_total else 0.0,
         "invariance": {
             "passed_count": inv_passed,
             "total": inv_total,

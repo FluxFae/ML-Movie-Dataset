@@ -101,9 +101,9 @@ def _write_synthetic_inputs(tmp_path: Path) -> dict[str, Path]:
     cmu_meta.write_text(
         "\n".join(
             [
-                "100\t/m/m1\tThe Matrix\t1999-03-31\t\t136\t{}\t{}\t{\"g1\": \"Sci-Fi\"}",
-                "101\t/m/m2\tThe Matrix\t1999\t\t136\t{}\t{}\t{\"g1\": \"Sci-Fi\"}",
-                "200\t/m/b1\tBelief Linked Film\t2022-11-10\t\t100\t{}\t{}\t{\"g2\": \"Drama\"}",
+                '100\t/m/m1\tThe Matrix\t1999-03-31\t\t136\t{}\t{}\t{"g1": "Sci-Fi"}',
+                '101\t/m/m2\tThe Matrix\t1999\t\t136\t{}\t{}\t{"g1": "Sci-Fi"}',
+                '200\t/m/b1\tBelief Linked Film\t2022-11-10\t\t100\t{}\t{}\t{"g2": "Drama"}',
             ]
         ),
         encoding="utf-8",

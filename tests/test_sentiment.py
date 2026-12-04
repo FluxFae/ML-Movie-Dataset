@@ -344,9 +344,7 @@ def test_check_baseline_beat_gate_requires_real_margin() -> None:
     assert at_margin["passed"] is True
 
     # Accuracy gaining while F1 stalls is not a pass
-    f1_stall = check_baseline_beat_gate(
-        {"f1": 0.881, "accuracy": 0.960}, baseline, min_margin=0.01
-    )
+    f1_stall = check_baseline_beat_gate({"f1": 0.881, "accuracy": 0.960}, baseline, min_margin=0.01)
     assert f1_stall["passed"] is False
 
 
@@ -392,9 +390,7 @@ def test_summarize_gates_is_ascii_safe_for_console_output() -> None:
             "invariance": {"passed_count": 286, "total": 300, "pass_rate": 0.9533},
             "directional": {"passed_count": 56, "total": 60, "pass_rate": 0.9333},
             "adversarial": {"passed_count": 38, "total": 44, "pass_rate": 0.8636},
-            "failures": [
-                {"suite": "adversarial", "text": "an en dash \x96 and an accent \xe9"}
-            ],
+            "failures": [{"suite": "adversarial", "text": "an en dash \x96 and an accent \xe9"}],
         },
     }
 
@@ -405,6 +401,3 @@ def test_summarize_gates_is_ascii_safe_for_console_output() -> None:
     assert "ctai_behavioral_gate: FAIL" in summary
     assert "invariance: 286/300" in summary
     assert "failures: 1" in summary
-
-
-
