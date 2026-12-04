@@ -17,6 +17,9 @@ DEFAULT_MODEL_ID = "google/embeddinggemma-2"
 DEFAULT_BATCH_SIZE = 16
 DEFAULT_MAX_LENGTH = 512
 DEFAULT_EMBEDDING_DIM = 768
+DEFAULT_PRECISION = "fp32"
+SUPPORTED_PRECISIONS = ("fp32", "bf16")
+_DTYPE_NAMES = {"fp32": "float32", "bf16": "bfloat16"}
 
 PROMPT_QUERY = "task: search result | query: "
 PROMPT_DOCUMENT_TEMPLATE = "title: {title} | text: {text}"
@@ -31,6 +34,20 @@ class TextEncoder(Protocol):
 
     def encode(self, texts: Sequence[str]) -> np.ndarray:  # pragma: no cover - protocol
         ...
+
+
+def resolve_dtype_name(precision: str = DEFAULT_PRECISION, device: str | None = None) -> str:
+    """Torch dtype name for `precision`; CPU always runs float32.
+
+    The index is built with float32 by default on purpose: bfloat16 makes a
+    document's vector depend on the batch composition it was encoded in, which
+    broke the embedding-stability gate (0.999807 against the 0.9999 floor).
+    """
+    if precision not in SUPPORTED_PRECISIONS:
+        raise ValueError(f"precision must be one of {SUPPORTED_PRECISIONS}, got {precision!r}")
+    if precision == "bf16" and (device or "").startswith("cpu"):
+        return "float32"
+    return _DTYPE_NAMES[precision]
 
 
 def build_query_text(query: str) -> str:
@@ -111,14 +128,22 @@ class EmbeddingGemmaEncoder:
         device: str | None = None,
         max_length: int = DEFAULT_MAX_LENGTH,
         dim: int = DEFAULT_EMBEDDING_DIM,
+        precision: str = DEFAULT_PRECISION,
     ) -> None:
+        if precision not in SUPPORTED_PRECISIONS:
+            raise ValueError(f"precision must be one of {SUPPORTED_PRECISIONS}, got {precision!r}")
         self.model_id = model_id
         self.device = device
         self.max_length = max_length
         self.dim = dim
+        self.precision = precision
         self._torch: Any = None
         self._tokenizer: Any = None
         self._model: Any = None
+
+    def dims_by_precision(self) -> dict[str, str]:
+        """Supported precisions and the torch dtype each one resolves to."""
+        return dict(_DTYPE_NAMES)
 
     @property
     def name(self) -> str:
@@ -131,7 +156,7 @@ class EmbeddingGemmaEncoder:
         from transformers import AutoModel, AutoTokenizer
 
         resolved_device = self.device or ("cuda" if torch.cuda.is_available() else "cpu")
-        dtype = torch.bfloat16 if resolved_device.startswith("cuda") else torch.float32
+        dtype = getattr(torch, resolve_dtype_name(self.precision, resolved_device))
         self._torch = torch
         self._tokenizer = AutoTokenizer.from_pretrained(self.model_id)
         self._model = (

@@ -24,11 +24,13 @@ from ml_movie_data.rag.chunking import (
 from ml_movie_data.rag.embedder import (
     DEFAULT_EMBEDDING_DIM,
     PROMPT_QUERY,
+    EmbeddingGemmaEncoder,
     build_document_text,
     build_query_text,
     embed_texts,
     embedder_fingerprint,
     l2_normalize,
+    resolve_dtype_name,
 )
 from ml_movie_data.rag.neon_loader import (
     CHUNK_COLUMNS,
@@ -760,3 +762,24 @@ def test_exported_artifacts_support_an_offline_gate_rerun(tmp_path: Path) -> Non
     assert recomputed["report"]["recall"]["10"] == pytest.approx(
         metrics["eval"]["self_retrieval"]["recall"]["10"], abs=1e-6
     )
+
+
+def test_resolve_dtype_name_pins_float32_for_deterministic_encoding() -> None:
+    assert resolve_dtype_name("fp32", "cuda") == "float32"
+    assert resolve_dtype_name("bf16", "cuda") == "bfloat16"
+
+
+def test_resolve_dtype_name_forces_float32_on_cpu() -> None:
+    assert resolve_dtype_name("bf16", "cpu") == "float32"
+    assert resolve_dtype_name("fp32", "cpu") == "float32"
+
+
+def test_resolve_dtype_name_rejects_unknown_precision() -> None:
+    with pytest.raises(ValueError, match="precision"):
+        resolve_dtype_name("int4", "cuda")
+
+
+def test_encoder_defaults_to_deterministic_precision() -> None:
+    encoder = EmbeddingGemmaEncoder()
+    assert encoder.precision == "fp32"
+    assert encoder.dims_by_precision() == {"fp32": "float32", "bf16": "bfloat16"}
