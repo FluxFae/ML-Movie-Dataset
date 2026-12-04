@@ -11,6 +11,29 @@ MLOps training, dataset curation, and ISTQB CT-AI v2 quality-gate repository for
   3. **Plot RAG**: `google/embeddinggemma-2` embeddings stored in Neon `pgvector`, queried via Cloudflare Workers AI (`@cf/google/embeddinggemma-2`) and Gemma 4 API.
 - **ISTQB CT-AI v2 Quality Gates**: Automated schema & temporal leakage checks, baseline superiority gates, metamorphic/adversarial sentiment tests, RAG retrieval metrics, and Data/Model Cards.
 
+## Catalog Pipeline & Dataset Card
+
+See [docs/DATASET_CARD.md](docs/DATASET_CARD.md) for the full Hugging Face Data Card, schema, observed coverage metrics, CC-BY-SA attribution, and ISTQB CT-AI v2 data quality invariants.
+
+```bash
+# Build base Master Catalog
+.venv/Scripts/python.exe -m ml_movie_data.catalog.build_catalog \
+  --ml-movies data/ml-latest/movies.csv \
+  --ml-links data/ml-latest/links.csv \
+  --belief-movies data/ml_belief_2024_data_release_2/movies.csv \
+  --cmu-metadata data/MovieSummaries/movie.metadata.tsv \
+  --cmu-plots data/MovieSummaries/plot_summaries.txt \
+  --out-dir artifacts/catalog
+
+# Enrich Top 3,000 modern movies (2013+) via Wikipedia CC-BY-SA-4.0
+.venv/Scripts/python.exe -m ml_movie_data.catalog.enrich_wikipedia \
+  --catalog artifacts/catalog/master_catalog.parquet \
+  --ratings data/ml-latest/ratings.csv \
+  --cache artifacts/catalog/wikipedia_plot_cache.jsonl \
+  --out-dir artifacts/catalog \
+  --top-n 3000
+```
+
 ## Development
 
 ```bash
