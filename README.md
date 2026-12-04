@@ -34,6 +34,22 @@ See [docs/DATASET_CARD.md](docs/DATASET_CARD.md) for the full Hugging Face Data 
   --top-n 3000
 ```
 
+## Recommender Pipeline & Neon Exports
+
+Train and evaluate the temporal-split PureSVD Collaborative Filtering model against the Popularity Baseline (`Precision@K`, `Recall@K`, `NDCG@K`, `TP/FP/FN` for `K=3,5,10,20`), enforce ISTQB CT-AI v2 anti-leakage and baseline-beat gates, and export Neon-ready tables (see [neon_schema.sql](src/ml_movie_data/recommender/neon_schema.sql)):
+
+```bash
+uv sync --extra dev --extra recommender
+.venv/Scripts/python.exe -m ml_movie_data.recommender.train_recommender \
+  --catalog artifacts/catalog/master_catalog_enriched.parquet \
+  --ratings data/ml-latest/ratings.csv \
+  --out-dir artifacts/recommender \
+  --n-factors 64 \
+  --min-item-interactions 50 \
+  --max-eval-users 10000 \
+  --top-k-export 20
+```
+
 ## Development
 
 ```bash
