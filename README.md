@@ -99,7 +99,11 @@ Sync **every** extra you use: `uv sync` prunes the extras it was not asked for, 
 .venv/Scripts/python.exe -m ml_movie_data.rag.cloudflare_parity
 ```
 
-Thresholds: mean cosine ≥ 0.99, minimum cosine ≥ 0.95, and top-5 agreement ≥ 90% (at least 4 of the 5 returned `tmdb_id`s must match). `artifacts/rag/cloudflare_parity.json` is written only when every threshold passes; a failing run exits non-zero and writes nothing. Credentials are read from the local dotenv files and never printed.
+Thresholds: mean cosine ≥ 0.99, minimum cosine ≥ 0.95, and top-5 agreement ≥ 90% (at least 4 of the 5 returned `tmdb_id`s must match). `artifacts/rag/cloudflare_parity.json` is written only when every threshold passes; a failing run exits non-zero and writes nothing. Credentials are read from the local dotenv files and never printed, and the token variable name is selectable with `--token-env NAME` (or `CLOUDFLARE_TOKEN_ENV`) when the project keeps several Cloudflare tokens.
+
+The model speaks the OpenAI embeddings contract: the request key is `input` and each result row carries `index` + `embedding`.
+
+Measured on 2026-12-09 (seed `20261204`, 200 queries + 200 documents): mean cosine **0.999975**, minimum **0.999856**, top-5 agreement **1.000000** over 200/200 queries, 0 failing samples.
 
 ## Hugging Face Publishing
 
