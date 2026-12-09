@@ -41,7 +41,7 @@ class Target:
 TARGETS: dict[str, Target] = {
     "dataset": Target(
         repo_type="dataset",
-        repo_name="movie-catalog",
+        repo_name="ml-movie-catalog",
         files=(
             ("artifacts/catalog/master_catalog.parquet", "data/master_catalog.parquet"),
             (
