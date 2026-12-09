@@ -682,4 +682,4 @@ def test_select_sample_applies_the_seed_to_the_exported_cases(tmp_path: Path) ->
     assert (first.query_texts, first.relevant_tmdb_ids) != (
         other.query_texts,
         other.relevant_tmdb_ids,
-    ) or len(first.query_texts) >= 2
+    )
