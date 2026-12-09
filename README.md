@@ -67,6 +67,26 @@ uv sync --extra dev --extra rag
   --gates-only
 ```
 
+### Loading the index into Neon
+
+The loader applies the pgvector schema, writes the generation under its own name, promotes the alias last, and proves the alias answers with a live cosine query against `rag_chunk_vector` before exiting successfully. The connection string comes from `DATABASE_URL`; the command loads `.env.local` (then `.env`) from the working directory or the repository root and never prints the value. Artifacts resolve from the repository, so the command works from any directory.
+
+```bash
+# .env.local (gitignored): the Neon project's direct connection string
+# DATABASE_URL=postgresql://neondb_owner:...@ep-xxxx.eu-central-1.aws.neon.tech/neondb?sslmode=require
+
+uv sync --extra dev --extra rag --extra recommender --extra sentiment
+.venv/Scripts/python.exe -m ml_movie_data.rag.load_rag_index
+
+# schema only, no artifacts needed
+.venv/Scripts/python.exe -m ml_movie_data.rag.load_rag_index --schema-only
+
+# re-run the same generation on purpose (deletes it first)
+.venv/Scripts/python.exe -m ml_movie_data.rag.load_rag_index --replace
+```
+
+Sync **every** extra you use: `uv sync` prunes the extras it was not asked for, and the `rag` extra alone would drop the recommender and sentiment dependencies and replace the CUDA torch build with the CPU wheel.
+
 ## Development
 
 ```bash
