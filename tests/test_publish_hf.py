@@ -1,0 +1,405 @@
+"""Tests for the Hugging Face Hub publishing CLI, which is dry-run by default."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from ml_movie_data.publish_hf import (
+    DEFAULT_NAMESPACE,
+    TOKEN_ENV_VAR,
+    build_plan,
+    ensure_publishable,
+    main,
+    push_plan,
+    render_plan,
+    resolve_token,
+    run_publish,
+)
+
+TOKEN = "hf_FAKE_TOKEN_THAT_MUST_NEVER_BE_PRINTED"
+
+DATASET_UPLOADS = [
+    ("artifacts/catalog/master_catalog.parquet", "data/master_catalog.parquet"),
+    ("artifacts/catalog/master_catalog_enriched.parquet", "data/master_catalog_enriched.parquet"),
+    ("artifacts/catalog/catalog_join_report.json", "data/catalog_join_report.json"),
+    ("artifacts/catalog/wikipedia_enrichment_report.json", "data/wikipedia_enrichment_report.json"),
+    ("docs/DATASET_CARD.md", "README.md"),
+]
+
+SENTIMENT_UPLOADS = [
+    ("artifacts/sentiment/onnx_int8/model_int8.onnx", "model_int8.onnx"),
+    ("artifacts/sentiment/onnx_int8/tokenizer.json", "tokenizer.json"),
+    ("artifacts/sentiment/onnx_int8/tokenizer_config.json", "tokenizer_config.json"),
+    ("artifacts/sentiment/sentiment_metrics.json", "sentiment_metrics.json"),
+    ("docs/MODEL_CARD.md", "README.md"),
+]
+
+RECOMMENDER_UPLOADS = [
+    ("artifacts/recommender/movie_latent_vectors.parquet", "data/movie_latent_vectors.parquet"),
+    (
+        "artifacts/recommender/movie_item_recommendations.parquet",
+        "data/movie_item_recommendations.parquet",
+    ),
+    ("artifacts/recommender/recommender_metrics.json", "data/recommender_metrics.json"),
+    ("docs/MODEL_CARD_RECOMMENDER.md", "README.md"),
+]
+
+
+class RecordingApi:
+    """Fake ``HfApi`` that records every call and touches nothing."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def create_repo(self, **kwargs: object) -> None:
+        self.calls.append(("create_repo", dict(kwargs)))
+
+    def upload_file(self, **kwargs: object) -> None:
+        self.calls.append(("upload_file", dict(kwargs)))
+
+    def call_names(self) -> list[str]:
+        return [name for name, _kwargs in self.calls]
+
+    def uploaded(self) -> list[tuple[str, str]]:
+        return [
+            (str(call["path_or_fileobj"]), str(call["path_in_repo"]))
+            for name, call in self.calls
+            if name == "upload_file"
+        ]
+
+
+class ExplodingApi:
+    """Fake ``HfApi`` that fails the test if anything is uploaded."""
+
+    def create_repo(self, **_kwargs: object) -> None:
+        raise AssertionError("the API must not be called")
+
+    def upload_file(self, **_kwargs: object) -> None:
+        raise AssertionError("the API must not be called")
+
+
+@pytest.fixture()
+def isolated_token(monkeypatch: pytest.MonkeyPatch):
+    """Keep ``HF_TOKEN`` out of the environment, restoring it afterwards."""
+    saved = monkeypatch.delenv(TOKEN_ENV_VAR, raising=False)
+    yield
+    if saved is not None:  # pragma: no cover - only runs when a token was exported
+        monkeypatch.setenv(TOKEN_ENV_VAR, saved)
+
+
+def _make_root(tmp_path: Path, uploads: list[tuple[str, str]]) -> Path:
+    """Create every required local file so a plan can be built under ``tmp_path``."""
+    for local, _repo in uploads:
+        path = tmp_path / local
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(f"placeholder for {local}".encode())
+    return tmp_path
+
+
+# --- planning -------------------------------------------------------------
+
+
+def test_build_plan_for_dataset_lists_the_catalog_artifacts_and_data_card(
+    tmp_path: Path,
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+
+    plan = build_plan("dataset", root=root)
+
+    assert plan.target == "dataset"
+    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/movie-catalog"
+    assert plan.repo_type == "dataset"
+    assert [
+        (upload.local_path.relative_to(root).as_posix(), upload.repo_path)
+        for upload in plan.uploads
+    ] == DATASET_UPLOADS
+
+
+def test_build_plan_for_sentiment_lists_the_onnx_model_tokenizer_and_model_card(
+    tmp_path: Path,
+) -> None:
+    root = _make_root(tmp_path, SENTIMENT_UPLOADS)
+
+    plan = build_plan("sentiment", root=root)
+
+    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/movie-sentiment-onnx"
+    assert plan.repo_type == "model"
+    assert [
+        (upload.local_path.relative_to(root).as_posix(), upload.repo_path)
+        for upload in plan.uploads
+    ] == SENTIMENT_UPLOADS
+
+
+def test_build_plan_for_recommender_lists_vectors_recommendations_and_model_card(
+    tmp_path: Path,
+) -> None:
+    root = _make_root(tmp_path, RECOMMENDER_UPLOADS)
+
+    plan = build_plan("recommender", root=root)
+
+    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/movie-recommender"
+    assert plan.repo_type == "model"
+    assert [
+        (upload.local_path.relative_to(root).as_posix(), upload.repo_path)
+        for upload in plan.uploads
+    ] == RECOMMENDER_UPLOADS
+
+
+def test_build_plan_shares_the_repository_readme_across_targets(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+
+    plan = build_plan("dataset", root=root, namespace="someone-else")
+
+    assert plan.repo_id == "someone-else/movie-catalog"
+    readme = [upload for upload in plan.uploads if upload.repo_path == "README.md"]
+    assert [upload.local_path.name for upload in readme] == ["DATASET_CARD.md"]
+
+
+def test_build_plan_rejects_an_unknown_target(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="dataset, sentiment, recommender"):
+        build_plan("translate", root=tmp_path)
+
+
+def test_build_plan_names_the_missing_file_and_uploads_nothing(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, SENTIMENT_UPLOADS)
+    (root / "artifacts/sentiment/onnx_int8/model_int8.onnx").unlink()
+
+    with pytest.raises(ValueError, match="model_int8.onnx"):
+        build_plan("sentiment", root=root)
+
+
+def test_build_plan_names_every_missing_artifact_not_just_the_first(tmp_path: Path) -> None:
+    with pytest.raises(ValueError) as excinfo:
+        build_plan("recommender", root=tmp_path)
+
+    message = str(excinfo.value)
+    assert "movie_latent_vectors.parquet" in message
+    assert "movie_item_recommendations.parquet" in message
+    assert "MODEL_CARD_RECOMMENDER.md" in message
+
+
+# --- refused paths --------------------------------------------------------
+
+
+def test_ensure_publishable_rejects_a_dotenv_file(tmp_path: Path) -> None:
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("HF_TOKEN=placeholder\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="dotenv"):
+        ensure_publishable(dotenv, root=tmp_path)
+
+
+def test_ensure_publishable_rejects_a_local_dotenv_file(tmp_path: Path) -> None:
+    dotenv = tmp_path / ".env.local"
+    dotenv.write_text("HF_TOKEN=placeholder\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="dotenv"):
+        ensure_publishable(dotenv, root=tmp_path)
+
+
+def test_ensure_publishable_rejects_a_path_inside_the_virtualenv(tmp_path: Path) -> None:
+    artifact = tmp_path / ".venv" / "artifacts" / "master_catalog.parquet"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_bytes(b"x")
+
+    with pytest.raises(ValueError, match=".venv"):
+        ensure_publishable(artifact, root=tmp_path)
+
+
+def test_ensure_publishable_rejects_a_path_inside_git_metadata(tmp_path: Path) -> None:
+    artifact = tmp_path / ".git" / "config"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("[core]\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=".git"):
+        ensure_publishable(artifact, root=tmp_path)
+
+
+def test_ensure_publishable_rejects_the_local_dataset_directory(tmp_path: Path) -> None:
+    artifact = tmp_path / "data" / "ml-latest" / "ratings.csv"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("userId,movieId\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="data/"):
+        ensure_publishable(artifact, root=tmp_path)
+
+
+def test_ensure_publishable_rejects_the_wikipedia_growth_cache(tmp_path: Path) -> None:
+    cache = tmp_path / "artifacts" / "catalog" / "wikipedia_plot_cache.jsonl"
+    cache.parent.mkdir(parents=True)
+    cache.write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="wikipedia_plot_cache.jsonl"):
+        ensure_publishable(cache, root=tmp_path)
+
+
+def test_ensure_publishable_accepts_a_normal_artifact(tmp_path: Path) -> None:
+    artifact = tmp_path / "artifacts" / "catalog" / "master_catalog.parquet"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_bytes(b"x")
+
+    ensure_publishable(artifact, root=tmp_path)
+
+
+def test_run_publish_refuses_a_forbidden_root_before_any_api_call(tmp_path: Path) -> None:
+    root = _make_root(tmp_path / ".venv", RECOMMENDER_UPLOADS)
+
+    with pytest.raises(ValueError, match=".venv"):
+        run_publish("recommender", push=True, token=TOKEN, api=ExplodingApi(), root=root)
+
+
+# --- dry run --------------------------------------------------------------
+
+
+def test_run_publish_dry_run_never_touches_the_api(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+
+    result = run_publish("dataset", api=ExplodingApi(), root=root)
+
+    assert result["dry_run"] is True
+    assert result["uploaded"] == []
+    assert result["plan"].repo_id == f"{DEFAULT_NAMESPACE}/movie-catalog"
+
+
+def test_run_publish_dry_run_needs_no_token(tmp_path: Path, isolated_token: None) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+
+    result = run_publish("dataset", root=root)
+
+    assert result["dry_run"] is True
+
+
+# --- push -----------------------------------------------------------------
+
+
+def test_resolve_token_fails_closed_without_the_variable(isolated_token: None) -> None:
+    with pytest.raises(ValueError, match=TOKEN_ENV_VAR):
+        resolve_token()
+
+
+def test_push_plan_refuses_without_a_token_and_calls_no_api(
+    tmp_path: Path, isolated_token: None
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+    api = RecordingApi()
+
+    with pytest.raises(ValueError, match=TOKEN_ENV_VAR):
+        push_plan(plan, api=api)
+
+    assert api.calls == []
+
+
+def test_push_plan_creates_the_repo_then_uploads_every_file_in_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _make_root(tmp_path, SENTIMENT_UPLOADS)
+    plan = build_plan("sentiment", root=root)
+    api = RecordingApi()
+
+    uploaded = push_plan(plan, token=TOKEN, api=api)
+
+    assert api.call_names() == ["create_repo"] + ["upload_file"] * len(SENTIMENT_UPLOADS)
+    create = api.calls[0][1]
+    assert create["repo_id"] == f"{DEFAULT_NAMESPACE}/movie-sentiment-onnx"
+    assert create["repo_type"] == "model"
+    assert create["exist_ok"] is True
+    assert [repo_path for _local, repo_path in api.uploaded()] == [
+        repo for _local, repo in SENTIMENT_UPLOADS
+    ]
+    assert all(call["repo_id"] == plan.repo_id for name, call in api.calls if name == "upload_file")
+    assert all(call["repo_type"] == "model" for name, call in api.calls if name == "upload_file")
+    assert [repo_path for repo_path, _size in uploaded] == [
+        repo for _local, repo in SENTIMENT_UPLOADS
+    ]
+    captured = capsys.readouterr()
+    assert TOKEN not in captured.out
+    assert TOKEN not in captured.err
+
+
+def test_run_publish_push_uploads_the_planned_files(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, RECOMMENDER_UPLOADS)
+    api = RecordingApi()
+
+    result = run_publish("recommender", push=True, token=TOKEN, api=api, root=root)
+
+    assert result["dry_run"] is False
+    assert len(result["uploaded"]) == len(RECOMMENDER_UPLOADS)
+    assert [repo_path for repo_path, _size in result["uploaded"]] == [
+        repo for _local, repo in RECOMMENDER_UPLOADS
+    ]
+
+
+# --- rendering and CLI ----------------------------------------------------
+
+
+def test_render_plan_names_the_repo_the_files_and_the_mode(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+
+    text = render_plan(plan, dry_run=True)
+
+    assert plan.repo_id in text
+    assert "dataset" in text
+    assert "README.md" in text
+    assert "data/master_catalog.parquet" in text
+    assert "dry run" in text.lower()
+
+
+def test_main_defaults_to_dry_run_and_uploads_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+
+    main(["dataset"], api=ExplodingApi(), root=root)
+
+    captured = capsys.readouterr()
+    assert f"{DEFAULT_NAMESPACE}/movie-catalog" in captured.out
+    assert "README.md" in captured.out
+    assert TOKEN not in captured.out
+
+
+def test_main_dry_run_flag_prints_the_plan_without_a_token(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], isolated_token: None
+) -> None:
+    root = _make_root(tmp_path, RECOMMENDER_UPLOADS)
+
+    main(["--dry-run", "recommender"], api=ExplodingApi(), root=root)
+
+    captured = capsys.readouterr()
+    assert f"{DEFAULT_NAMESPACE}/movie-recommender" in captured.out
+    assert "data/movie_latent_vectors.parquet" in captured.out
+    assert captured.err == ""
+
+
+def test_main_push_reports_the_upload_without_echoing_the_token(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _make_root(tmp_path, SENTIMENT_UPLOADS)
+    monkeypatch.setenv(TOKEN_ENV_VAR, TOKEN)
+    api = RecordingApi()
+
+    main(["--push", "sentiment"], api=api, root=root)
+
+    captured = capsys.readouterr()
+    assert len(api.uploaded()) == len(SENTIMENT_UPLOADS)
+    assert "model_int8.onnx" in captured.out
+    assert TOKEN not in captured.out
+    assert TOKEN not in captured.err
+
+
+def test_main_push_without_a_token_fails_closed_and_never_leaks_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], isolated_token: None
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    api = RecordingApi()
+
+    with pytest.raises(ValueError, match=TOKEN_ENV_VAR):
+        main(["--push", "dataset"], api=api, root=root)
+
+    captured = capsys.readouterr()
+    assert api.calls == []
+    assert TOKEN not in captured.out
+    assert TOKEN not in captured.err

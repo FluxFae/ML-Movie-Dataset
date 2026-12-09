@@ -1,0 +1,273 @@
+"""Publish the exported artifacts to the Hugging Face Hub, dry-run by default.
+
+A publish is two steps that a reviewer can inspect separately. Planning is pure:
+it maps one target (``dataset``, ``sentiment`` or ``recommender``) onto the
+ordered ``(local_path, repo_path)`` upload list plus the target repository id, and
+it refuses before any network call when a required local file is missing or when a
+path is one of the things that must never leave this machine: a dotenv file,
+``.git``, ``.venv``, the raw ``data/`` datasets or the Wikipedia plot growth cache.
+Pushing takes that plan, requires ``HF_TOKEN`` in the environment and uploads each
+file through an injected ``HfApi``. The token is never printed, logged, stored or
+included in a summary: neither the dry-run plan nor the push report contains it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_NAMESPACE = "ml-movie-data"
+NAMESPACE_ENV_VAR = "HF_NAMESPACE"
+TOKEN_ENV_VAR = "HF_TOKEN"
+GROWTH_CACHE = Path("artifacts") / "catalog" / "wikipedia_plot_cache.jsonl"
+REFUSED_NAMES = (".git", ".venv")
+DOTENV_PREFIX = ".env"
+RAW_DATA_DIR = "data"
+
+
+@dataclass(frozen=True)
+class Target:
+    """One publishable destination: its Hub repository and its ordered upload list."""
+
+    repo_type: str
+    repo_name: str
+    files: tuple[tuple[str, str], ...]
+
+
+TARGETS: dict[str, Target] = {
+    "dataset": Target(
+        repo_type="dataset",
+        repo_name="movie-catalog",
+        files=(
+            ("artifacts/catalog/master_catalog.parquet", "data/master_catalog.parquet"),
+            (
+                "artifacts/catalog/master_catalog_enriched.parquet",
+                "data/master_catalog_enriched.parquet",
+            ),
+            ("artifacts/catalog/catalog_join_report.json", "data/catalog_join_report.json"),
+            (
+                "artifacts/catalog/wikipedia_enrichment_report.json",
+                "data/wikipedia_enrichment_report.json",
+            ),
+            ("docs/DATASET_CARD.md", "README.md"),
+        ),
+    ),
+    "sentiment": Target(
+        repo_type="model",
+        repo_name="movie-sentiment-onnx",
+        files=(
+            ("artifacts/sentiment/onnx_int8/model_int8.onnx", "model_int8.onnx"),
+            ("artifacts/sentiment/onnx_int8/tokenizer.json", "tokenizer.json"),
+            ("artifacts/sentiment/onnx_int8/tokenizer_config.json", "tokenizer_config.json"),
+            ("artifacts/sentiment/sentiment_metrics.json", "sentiment_metrics.json"),
+            ("docs/MODEL_CARD.md", "README.md"),
+        ),
+    ),
+    "recommender": Target(
+        repo_type="model",
+        repo_name="movie-recommender",
+        files=(
+            (
+                "artifacts/recommender/movie_latent_vectors.parquet",
+                "data/movie_latent_vectors.parquet",
+            ),
+            (
+                "artifacts/recommender/movie_item_recommendations.parquet",
+                "data/movie_item_recommendations.parquet",
+            ),
+            ("artifacts/recommender/recommender_metrics.json", "data/recommender_metrics.json"),
+            ("docs/MODEL_CARD_RECOMMENDER.md", "README.md"),
+        ),
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Upload:
+    """One local file and the path it takes inside the Hub repository."""
+
+    local_path: Path
+    repo_path: str
+
+
+@dataclass(frozen=True)
+class UploadPlan:
+    """The complete, ordered upload set for one target."""
+
+    target: str
+    repo_id: str
+    repo_type: str
+    uploads: tuple[Upload, ...]
+
+
+def _refusal_reason(path: Path, root: Path) -> str | None:
+    """Return why ``path`` must never be published, or ``None`` when it may be."""
+    resolved = Path(path).resolve()
+    for part in resolved.parts:
+        if part in REFUSED_NAMES:
+            return f"it is inside {part} (repository metadata or a virtualenv)"
+        if part.startswith(DOTENV_PREFIX):
+            return "it is a dotenv file, which can hold credentials"
+    try:
+        relative = resolved.relative_to(Path(root).resolve())
+    except ValueError:
+        return None
+    if RAW_DATA_DIR in relative.parts:
+        return f"it is inside {RAW_DATA_DIR}/ (the raw datasets never leave this machine)"
+    if relative == GROWTH_CACHE:
+        return f"it is the {GROWTH_CACHE.as_posix()} growth cache"
+    return None
+
+
+def ensure_publishable(path: Path, *, root: Path = REPO_ROOT) -> None:
+    """Fail closed when a path must not be uploaded, before any network call."""
+    reason = _refusal_reason(path, root)
+    if reason is not None:
+        raise ValueError(f"refusing to publish {Path(path)!s}: {reason}")
+
+
+def resolve_namespace(explicit: str | None = None) -> str:
+    """Return the Hub namespace that owns the repositories."""
+    namespace = (explicit or os.environ.get(NAMESPACE_ENV_VAR, "")).strip()
+    return namespace or DEFAULT_NAMESPACE
+
+
+def resolve_token(explicit: str | None = None) -> str:
+    """Return the Hub token from the argument or ``HF_TOKEN``; never echo it."""
+    token = (explicit or os.environ.get(TOKEN_ENV_VAR, "")).strip()
+    if not token:
+        raise ValueError(
+            f"no Hugging Face token: set {TOKEN_ENV_VAR} in the environment "
+            "(a token is never read from the repository)"
+        )
+    return token
+
+
+def default_api(token: str) -> Any:
+    """Build the real ``HfApi`` lazily so a dry run imports and needs nothing."""
+    from huggingface_hub import HfApi
+
+    return HfApi(token=token)
+
+
+def build_plan(
+    target: str, *, root: Path | None = None, namespace: str | None = None
+) -> UploadPlan:
+    """Return the upload plan for ``target``, refusing missing or forbidden files."""
+    spec = TARGETS.get(target)
+    if spec is None:
+        raise ValueError(f"unknown target {target!r}; choose one of {', '.join(TARGETS)}")
+    base = Path(root) if root is not None else REPO_ROOT
+    uploads: list[Upload] = []
+    missing: list[str] = []
+    for local_relative, repo_path in spec.files:
+        local_path = base / local_relative
+        ensure_publishable(local_path, root=base)
+        if not local_path.is_file():
+            missing.append(local_relative)
+            continue
+        uploads.append(Upload(local_path=local_path, repo_path=repo_path))
+    if missing:
+        raise ValueError(
+            f"refusing to publish {target!r}: missing required file(s): {', '.join(missing)}"
+        )
+    return UploadPlan(
+        target=target,
+        repo_id=f"{resolve_namespace(namespace)}/{spec.repo_name}",
+        repo_type=spec.repo_type,
+        uploads=tuple(uploads),
+    )
+
+
+def push_plan(
+    plan: UploadPlan, *, token: str | None = None, api: Any = None
+) -> list[tuple[str, int]]:
+    """Upload every planned file after creating the repository; return ``(path, bytes)``."""
+    resolved = resolve_token(token)
+    client = api if api is not None else default_api(resolved)
+    client.create_repo(repo_id=plan.repo_id, repo_type=plan.repo_type, exist_ok=True)
+    uploaded: list[tuple[str, int]] = []
+    for upload in plan.uploads:
+        client.upload_file(
+            path_or_fileobj=str(upload.local_path),
+            path_in_repo=upload.repo_path,
+            repo_id=plan.repo_id,
+            repo_type=plan.repo_type,
+        )
+        uploaded.append((upload.repo_path, upload.local_path.stat().st_size))
+    return uploaded
+
+
+def run_publish(
+    target: str,
+    *,
+    push: bool = False,
+    token: str | None = None,
+    api: Any = None,
+    root: Path | None = None,
+    namespace: str | None = None,
+) -> dict[str, Any]:
+    """Plan one target and, only when asked, push it."""
+    plan = build_plan(target, root=root, namespace=namespace)
+    if not push:
+        return {"dry_run": True, "plan": plan, "uploaded": []}
+    return {"dry_run": False, "plan": plan, "uploaded": push_plan(plan, token=token, api=api)}
+
+
+def render_plan(plan: UploadPlan, *, dry_run: bool = True) -> str:
+    """Render the plan and its mode; the text never contains a token."""
+    mode = (
+        "dry run (nothing is uploaded, no token is needed)"
+        if dry_run
+        else "push (every file below is uploaded)"
+    )
+    lines = [
+        "Hugging Face publish",
+        f"  target:      {plan.target}",
+        f"  repository:  {plan.repo_id} ({plan.repo_type})",
+        f"  mode:        {mode}",
+        "  plan:",
+    ]
+    lines.extend(
+        f"    {upload.local_path.as_posix()} -> {upload.repo_path}" for upload in plan.uploads
+    )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None, *, api: Any = None, root: Path | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Publish the exported artifacts to the Hugging Face Hub (dry run by default)"
+    )
+    parser.add_argument("target", choices=list(TARGETS), help="What to publish")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the upload plan and upload nothing (default)",
+    )
+    mode.add_argument(
+        "--push",
+        action="store_true",
+        help=f"Upload every planned file; requires ${TOKEN_ENV_VAR}",
+    )
+    parser.add_argument(
+        "--namespace",
+        default=None,
+        help=f"Hub namespace (default: ${NAMESPACE_ENV_VAR} or {DEFAULT_NAMESPACE})",
+    )
+    args = parser.parse_args(argv)
+
+    result = run_publish(args.target, push=args.push, api=api, root=root, namespace=args.namespace)
+    print(render_plan(result["plan"], dry_run=result["dry_run"]))
+    if not result["dry_run"]:
+        print("Uploaded:")
+        for repo_path, size in result["uploaded"]:
+            print(f"  {result['plan'].repo_id}/{repo_path} ({size} bytes)")
+
+
+if __name__ == "__main__":
+    main()
