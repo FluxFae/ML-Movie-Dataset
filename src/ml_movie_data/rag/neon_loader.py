@@ -6,6 +6,7 @@ alias, so a failed or partial load never becomes the live index.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Sequence
 from typing import Any
@@ -154,6 +155,17 @@ def _chunk_rows(
     return rows
 
 
+def _generation_params(record: dict[str, Any]) -> tuple[Any, ...]:
+    """Render the generation row, sending JSONB columns as JSON text."""
+    params: list[Any] = []
+    for column in GENERATION_WRITE_COLUMNS:
+        value = record[column]
+        if isinstance(value, dict):
+            value = json.dumps(value, sort_keys=True)
+        params.append(value)
+    return tuple(params)
+
+
 def load_index(
     connection: Any,
     generation_record: dict[str, Any],
@@ -192,7 +204,7 @@ def load_index(
             cursor.execute(DELETE_GENERATION_SQL, (generation,))
         cursor.execute(
             INSERT_GENERATION_SQL,
-            tuple(generation_record[column] for column in GENERATION_WRITE_COLUMNS),
+            _generation_params(generation_record),
         )
         for batch in _batched(rows, batch_size):
             cursor.executemany(INSERT_CHUNKS_SQL, batch)
