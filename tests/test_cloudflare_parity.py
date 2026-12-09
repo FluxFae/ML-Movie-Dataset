@@ -566,12 +566,13 @@ def test_main_fails_without_a_token_and_never_requests_anything(
     out = tmp_path / "cloudflare_parity.json"
     monkeypatch.setenv(ACCOUNT_ID_ENV_VAR, ACCOUNT_ID)
 
-    with pytest.raises(ValueError, match=TOKEN_ENV_VAR):
+    with pytest.raises(SystemExit) as excinfo:
         main(
             ["--artifacts-dir", str(artifacts), "--sample-size", "2", "--out", str(out)],
             transport=ExplodingTransport(),
             encoder=FakeEncoder(),
         )
+    assert excinfo.value.code == 1
 
     captured = capsys.readouterr()
     assert TOKEN not in captured.out
@@ -638,3 +639,17 @@ def test_main_exits_non_zero_and_writes_nothing_when_the_gate_fails(
     assert "mean_cosine" in captured.out
     assert out.exists() is False
     assert TOKEN not in captured.out
+
+
+def test_main_reports_a_missing_credential_without_a_traceback(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.setattr(parity, "load_environment", lambda *a, **k: [])
+    with pytest.raises(SystemExit) as excinfo:
+        main([])
+    assert excinfo.value.code == 1
+    captured = capsys.readouterr()
+    assert "CLOUDFLARE_ACCOUNT_ID" in captured.err
+    assert "Traceback" not in captured.err

@@ -478,11 +478,28 @@ def test_main_rejects_a_non_postgres_dsn_without_leaking_the_secret(
         sys, "argv", ["load_rag_index", "--dsn", "postgresql+psycopg://user:S3CRET@host/db"]
     )
     monkeypatch.setattr(loader, "load_environment", lambda **kwargs: [])
-    with pytest.raises(ValueError, match="postgres"):
+    with pytest.raises(SystemExit) as excinfo:
         loader.main()
+    assert excinfo.value.code == 1
     captured = capsys.readouterr()
+    assert "postgres" in captured.err
+    assert "Traceback" not in captured.err
     assert "S3CRET" not in captured.out
     assert "S3CRET" not in captured.err
+
+
+def test_main_reports_a_missing_connection_string_without_a_traceback(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["load_rag_index"])
+    monkeypatch.setattr(loader, "load_environment", lambda **kwargs: [])
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(SystemExit) as excinfo:
+        loader.main()
+    assert excinfo.value.code == 1
+    captured = capsys.readouterr()
+    assert "DATABASE_URL" in captured.err
+    assert "Traceback" not in captured.err
 
 
 def test_render_load_report_states_the_live_evidence(tmp_path: Path) -> None:

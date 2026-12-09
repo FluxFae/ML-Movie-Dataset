@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import re
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -295,7 +296,16 @@ def main() -> None:
         help="Apply the pgvector schema and exit without loading artifacts",
     )
     args = parser.parse_args()
+    try:
+        _run(args)
+    except SystemExit:
+        raise
+    except Exception as exc:  # CLI boundary: one clean line, never a traceback
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
 
+
+def _run(args: argparse.Namespace) -> None:
     loaded = load_environment(explicit=args.env_file)
     if loaded:
         print("Loaded environment from: " + ", ".join(str(path) for path in loaded))
