@@ -227,7 +227,14 @@ def parse_cloudflare_vectors(body: bytes | str, *, expected_rows: int, dim: int)
         vector = row
         if isinstance(row, dict):
             index = row.get("index")
-            if index is not None and int(index) != position:
+            if not isinstance(index, int) or isinstance(index, bool):
+                # A missing or non-integer index would let a reordered batch through,
+                # and coercing it with int() surfaces a bare ValueError instead of
+                # a parity failure, so both fail closed on the same check.
+                raise CloudflareParityError(
+                    "Cloudflare Workers AI response row is missing an integer index"
+                )
+            if index != position:
                 raise CloudflareParityError(
                     "Cloudflare Workers AI returned embeddings out of order"
                 )
