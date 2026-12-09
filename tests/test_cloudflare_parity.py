@@ -770,6 +770,37 @@ def test_parse_rejects_embeddings_returned_out_of_order() -> None:
         parse_cloudflare_vectors(body, expected_rows=2, dim=DIM)
 
 
+def test_parse_rejects_a_row_without_an_index() -> None:
+    body = json.dumps(
+        {
+            "success": True,
+            "result": {
+                "data": [
+                    {"object": "embedding", "index": 0, "embedding": [0.5] * DIM},
+                    {"object": "embedding", "embedding": [0.25] * DIM},
+                ]
+            },
+        }
+    ).encode()
+    with pytest.raises(CloudflareParityError, match="index"):
+        parse_cloudflare_vectors(body, expected_rows=2, dim=DIM)
+
+
+def test_parse_rejects_a_non_integer_index_as_a_parity_error() -> None:
+    body = json.dumps(
+        {
+            "success": True,
+            "result": {
+                "data": [
+                    {"object": "embedding", "index": "zero", "embedding": [0.5] * DIM},
+                ]
+            },
+        }
+    ).encode()
+    with pytest.raises(CloudflareParityError, match="index"):
+        parse_cloudflare_vectors(body, expected_rows=1, dim=DIM)
+
+
 def test_embed_sends_the_input_key_this_model_expects() -> None:
     seen: list[object] = []
 
