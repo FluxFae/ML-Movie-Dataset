@@ -222,14 +222,29 @@ def parse_cloudflare_vectors(body: bytes | str, *, expected_rows: int, dim: int)
         raise CloudflareParityError(
             f"Cloudflare Workers AI returned {len(data)} vectors for {expected_rows} texts"
         )
-    widths = sorted({len(row) for row in data if isinstance(row, (list, tuple))})
+    rows: list[Any] = []
+    for position, row in enumerate(data):
+        vector = row
+        if isinstance(row, dict):
+            index = row.get("index")
+            if index is not None and int(index) != position:
+                raise CloudflareParityError(
+                    "Cloudflare Workers AI returned embeddings out of order"
+                )
+            vector = row.get("embedding")
+        if not isinstance(vector, (list, tuple)):
+            raise CloudflareParityError(
+                "Cloudflare Workers AI response row has no embedding vector"
+            )
+        rows.append(vector)
+    widths = sorted({len(row) for row in rows})
     if len(widths) != 1 or widths[0] != dim:
         shown = widths[0] if len(widths) == 1 else widths
         raise CloudflareParityError(
             f"Cloudflare Workers AI returned vectors of dimension {shown} instead of {dim}"
         )
     try:
-        matrix = np.asarray(data, dtype=np.float32)
+        matrix = np.asarray(rows, dtype=np.float32)
     except (TypeError, ValueError):
         raise CloudflareParityError(
             "Cloudflare Workers AI returned a vector that is not a list of numbers"
@@ -293,7 +308,7 @@ def embed_with_workers_ai(
     batches: list[np.ndarray] = []
     for start in range(0, len(texts), batch_size):
         batch = [str(value) for value in texts[start : start + batch_size]]
-        status, body = client(url, headers=headers, payload={"text": batch})
+        status, body = client(url, headers=headers, payload={"input": batch})
         if status != 200:
             detail = _error_detail(body)
             hint = (
