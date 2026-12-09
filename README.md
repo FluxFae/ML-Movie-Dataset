@@ -36,7 +36,7 @@ See [docs/DATASET_CARD.md](docs/DATASET_CARD.md) for the full Hugging Face Data 
 
 ## Recommender Pipeline & Neon Exports
 
-Train and evaluate the temporal-split PureSVD Collaborative Filtering model against the Popularity Baseline (`Precision@K`, `Recall@K`, `NDCG@K`, `TP/FP/FN` for `K=3,5,10,20`), enforce ISTQB CT-AI v2 anti-leakage and baseline-beat gates, and export Neon-ready tables (see [neon_schema.sql](src/ml_movie_data/recommender/neon_schema.sql)):
+Train and evaluate the temporal-split PureSVD Collaborative Filtering model against the Popularity Baseline (`Precision@K`, `Recall@K`, `NDCG@K`, `TP/FP/FN` for `K=3,5,10,20`), enforce ISTQB CT-AI v2 anti-leakage and baseline-beat gates, and export Neon-ready tables (see [neon_schema.sql](src/ml_movie_data/recommender/neon_schema.sql)). The measured results, gates, limitations and the cold-start story are documented in the [recommender Model Card](docs/MODEL_CARD_RECOMMENDER.md).
 
 ```bash
 uv sync --extra dev --extra recommender
@@ -86,6 +86,36 @@ uv sync --extra dev --extra rag --extra recommender --extra sentiment
 ```
 
 Sync **every** extra you use: `uv sync` prunes the extras it was not asked for, and the `rag` extra alone would drop the recommender and sentiment dependencies and replace the CUDA torch build with the CPU wheel.
+
+## Hugging Face Publishing
+
+`ml_movie_data.publish_hf` publishes the catalog, the sentiment ONNX model and the recommender artifacts to the Hub. It is **dry-run by default**: it prints the exact `local -> repo_path` plan, needs no token and performs no network call. Planning refuses to include a dotenv file, `.git`, `.venv`, `data/` or the Wikipedia growth cache, and fails closed when a required artifact is missing.
+
+```bash
+uv sync --extra dev --extra publish
+
+# what would be uploaded, for one target or all of them
+.venv/Scripts/python.exe -m ml_movie_data.publish_hf dataset
+.venv/Scripts/python.exe -m ml_movie_data.publish_hf sentiment
+.venv/Scripts/python.exe -m ml_movie_data.publish_hf recommender
+
+# the real upload: needs HF_TOKEN in the environment, never in the repository
+$env:HF_TOKEN = "hf_..."
+.venv/Scripts/python.exe -m ml_movie_data.publish_hf dataset --push
+```
+
+Each target ships its card as the repository README (`docs/DATASET_CARD.md`, `docs/MODEL_CARD.md`, `docs/MODEL_CARD_RECOMMENDER.md`). The namespace defaults to `ml-movie-data` and is overridden with `--namespace` or `HF_NAMESPACE`.
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every `push` to `main` and on every `pull_request`, and a newer run for the same ref cancels the one it supersedes:
+
+- **Lint**: `uv run ruff check .` and `uv run ruff format --check .` (`line-length = 100`), after a minimal `uv sync --extra dev`.
+- **Test**: `uv run pytest -q` over the whole suite.
+
+CI installs every extra in a **single** `uv sync --extra dev --extra recommender --extra rag --extra sentiment`, because `uv sync --extra X` prunes the extras it was not asked for. It never needs a GPU, a database, or secrets: there is no `DATABASE_URL`, no Postgres service container, and no test opens a network connection or a model download (the RAG tests use fake connections and the sentiment tests use synthesized data). The test job is capped at 20 minutes.
+
+Nothing is trained or exported in CI, so it runs on CPU only: the runner has no GPU, and the `torch` resolved by `uv.lock` executes there on the CPU. The GPU build used on the developer machine (`torch==2.11.0+cu128` from the PyTorch CUDA index) is installed **separately** and is deliberately not pinned in `pyproject.toml`, so it is never part of a CI sync — the CPU path is what CI validates, and the CUDA path stays an explicit local step.
 
 ## Development
 
