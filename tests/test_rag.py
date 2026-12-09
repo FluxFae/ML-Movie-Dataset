@@ -35,6 +35,7 @@ from ml_movie_data.rag.embedder import (
 from ml_movie_data.rag.neon_loader import (
     CHUNK_COLUMNS,
     GENERATION_COLUMNS,
+    GENERATION_WRITE_COLUMNS,
     RAG_SCHEMA_VERSION,
     build_generation_record,
     format_vector,
@@ -399,6 +400,20 @@ def test_build_generation_record_rejects_unsafe_generation_names() -> None:
             embedder_dim=768,
             content_hash="deadbeef",
         )
+
+
+def test_load_index_writes_jsonb_columns_as_json_text() -> None:
+    connection = RecordingConnection()
+    record = _generation_record("mmd-v1")
+    record["origin_counts"] = {"plot": 2, "metadata_composition": 1}
+    load_index(connection, record, _chunk_frame(3), _embeddings(3))
+    params = next(
+        params
+        for sql, params in connection.statements
+        if sql.startswith("INSERT INTO rag_index_generation")
+    )
+    origin_at = GENERATION_WRITE_COLUMNS.index("origin_counts")
+    assert params[origin_at] == '{"metadata_composition": 1, "plot": 2}'
 
 
 def test_load_index_writes_generation_rows_then_alias_last() -> None:
