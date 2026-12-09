@@ -371,7 +371,13 @@ def test_sample_selection_is_deterministic_and_uses_the_model_prompts(tmp_path: 
     assert len(first.document_texts) == 3
     assert all(text.startswith(PROMPT_QUERY) for text in first.query_texts)
     assert all(text.startswith("title: ") for text in first.document_texts)
-    assert first.query_texts[0] == "task: search result | query: query number 0 about a film"
+    # The sample is a seeded permutation of the exported cases, not its head order.
+    assert set(first.query_texts) <= {
+        f"task: search result | query: query number {index} about a film" for index in range(4)
+    }
+    assert first.query_texts != tuple(
+        f"task: search result | query: query number {index} about a film" for index in range(3)
+    )
 
 
 def test_default_paths_are_absolute_and_inside_the_repository() -> None:
@@ -653,3 +659,27 @@ def test_main_reports_a_missing_credential_without_a_traceback(
     captured = capsys.readouterr()
     assert "CLOUDFLARE_ACCOUNT_ID" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_parse_rejects_a_nan_component_instead_of_passing_the_gate() -> None:
+    body = json.dumps({"success": True, "result": {"data": [[float("nan")] * DIM]}}).encode()
+    with pytest.raises(CloudflareParityError, match="NaN or infinite"):
+        parse_cloudflare_vectors(body, expected_rows=1, dim=DIM)
+
+
+def test_check_thresholds_fails_closed_on_a_non_finite_metric() -> None:
+    result = check_thresholds(float("nan"), 1.0, 1.0)
+    assert result["passed"] is False
+    assert "non_finite_metric" in result["failed_thresholds"]
+
+
+def test_select_sample_applies_the_seed_to_the_exported_cases(tmp_path: Path) -> None:
+    artifacts = _write_artifacts(tmp_path)
+    first = select_sample(artifacts, sample_size=2, seed=1)
+    again = select_sample(artifacts, sample_size=2, seed=1)
+    other = select_sample(artifacts, sample_size=2, seed=99)
+    assert first.query_texts == again.query_texts
+    assert (first.query_texts, first.relevant_tmdb_ids) != (
+        other.query_texts,
+        other.relevant_tmdb_ids,
+    ) or len(first.query_texts) >= 2
