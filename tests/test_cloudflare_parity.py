@@ -694,3 +694,37 @@ def test_resolve_token_reads_a_custom_variable_name(monkeypatch: pytest.MonkeyPa
     monkeypatch.delenv("CLOUDFLARE_API_TOKEN_PROJECT", raising=False)
     with pytest.raises(ValueError, match="CLOUDFLARE_API_TOKEN_PROJECT"):
         resolve_token(name="CLOUDFLARE_API_TOKEN_PROJECT")
+
+
+def test_http_failure_reports_the_cloudflare_error_and_never_the_token() -> None:
+    body = json.dumps(
+        {
+            "success": False,
+            "errors": [{"code": 10000, "message": "Authentication error"}],
+            "messages": [],
+            "result": None,
+        }
+    ).encode()
+
+    def failing_transport(url: str, *, headers: dict[str, str], payload: object):
+        return 401, body
+
+    with pytest.raises(CloudflareParityError) as excinfo:
+        embed_with_workers_ai(
+            ["one text"], account_id=ACCOUNT_ID, token=TOKEN, transport=failing_transport
+        )
+    message = str(excinfo.value)
+    assert "HTTP 401" in message
+    assert "10000 Authentication error" in message
+    assert "Workers AI: Read" in message
+    assert TOKEN not in message
+
+
+def test_http_failure_without_an_error_envelope_still_names_the_status() -> None:
+    def failing_transport(url: str, *, headers: dict[str, str], payload: object):
+        return 500, b"<html>upstream</html>"
+
+    with pytest.raises(CloudflareParityError, match="HTTP 500"):
+        embed_with_workers_ai(
+            ["one text"], account_id=ACCOUNT_ID, token=TOKEN, transport=failing_transport
+        )

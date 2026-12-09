@@ -246,6 +246,31 @@ def parse_cloudflare_vectors(body: bytes | str, *, expected_rows: int, dim: int)
     return matrix
 
 
+def _error_detail(body: bytes | str) -> str:
+    """Summarize a Cloudflare error envelope: codes and messages, never the payload."""
+    try:
+        text = body.decode("utf-8") if isinstance(body, (bytes, bytearray)) else str(body)
+        document = json.loads(text)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return ""
+    if not isinstance(document, dict):
+        return ""
+    errors = document.get("errors")
+    if not isinstance(errors, list):
+        return ""
+    parts: list[str] = []
+    for entry in errors[:3]:
+        if not isinstance(entry, dict):
+            continue
+        code = entry.get("code")
+        message = entry.get("message")
+        if isinstance(code, int) and isinstance(message, str) and message:
+            parts.append(f"{code} {message[:120]}")
+        elif isinstance(message, str) and message:
+            parts.append(message[:120])
+    return "; ".join(parts)
+
+
 def embed_with_workers_ai(
     texts: Sequence[str],
     *,
@@ -270,7 +295,16 @@ def embed_with_workers_ai(
         batch = [str(value) for value in texts[start : start + batch_size]]
         status, body = client(url, headers=headers, payload={"text": batch})
         if status != 200:
-            raise CloudflareParityError(f"Cloudflare Workers AI returned HTTP {status}")
+            detail = _error_detail(body)
+            hint = (
+                " (the token must be scoped to this account and hold Workers AI: Read)"
+                if status in {401, 403}
+                else ""
+            )
+            suffix = f": {detail}" if detail else ""
+            raise CloudflareParityError(
+                f"Cloudflare Workers AI returned HTTP {status}{suffix}{hint}"
+            )
         batches.append(parse_cloudflare_vectors(body, expected_rows=len(batch), dim=dim))
     return np.concatenate(batches, axis=0).astype(np.float32)
 
