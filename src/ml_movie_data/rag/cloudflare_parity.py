@@ -68,6 +68,7 @@ METRICS_FILENAME = "rag_metrics.json"
 
 ACCOUNT_ID_ENV_VAR = "CLOUDFLARE_ACCOUNT_ID"
 TOKEN_ENV_VAR = "CLOUDFLARE_API_TOKEN"
+TOKEN_ENV_NAME_VAR = "CLOUDFLARE_TOKEN_ENV"
 CLOUDFLARE_MODEL_ID = "@cf/google/embeddinggemma-2"
 ENDPOINT_TEMPLATE = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model_id}"
 
@@ -157,12 +158,12 @@ def resolve_account_id(explicit: str | None = None) -> str:
     return account_id
 
 
-def resolve_token(explicit: str | None = None) -> str:
-    """Return the Workers AI token from the argument or the environment; never echo it."""
-    token = (explicit or os.environ.get(TOKEN_ENV_VAR, "")).strip()
+def resolve_token(explicit: str | None = None, *, name: str = TOKEN_ENV_VAR) -> str:
+    """Return the Workers AI token from the argument or the named variable; never echo it."""
+    token = (explicit or os.environ.get(name, "")).strip()
     if not token:
         raise ValueError(
-            f"no Cloudflare API token: set {TOKEN_ENV_VAR} in the environment "
+            f"no Cloudflare API token: set {name} in the environment "
             "or in a local dotenv file (a token is never read from the repository)"
         )
     return token
@@ -710,11 +711,12 @@ def run_parity_gate(
     account_id: str | None = None,
     token: str | None = None,
     seed: int = DEFAULT_SEED,
+    token_env: str = TOKEN_ENV_VAR,
     write: bool = True,
 ) -> dict[str, Any]:
     """Run the gate end to end: write the artifact only when every threshold holds."""
     resolved_account_id = resolve_account_id(account_id)
-    resolved_token = resolve_token(token)
+    resolved_token = resolve_token(token, name=token_env)
     sample = select_sample(artifacts_dir, sample_size=sample_size, seed=seed)
     local_queries, local_documents = local_vectors(sample, encoder=encoder, skip_local=skip_local)
     workers_queries = embed_with_workers_ai(
@@ -789,6 +791,14 @@ def main(
         action="store_true",
         help="Select the sample and print the plan; no request, no credentials needed",
     )
+    parser.add_argument(
+        "--token-env",
+        default=os.environ.get(TOKEN_ENV_NAME_VAR, TOKEN_ENV_VAR),
+        help=(
+            "Name of the environment variable holding the Workers AI token "
+            f"(default: ${TOKEN_ENV_VAR}, or ${TOKEN_ENV_NAME_VAR} if set)"
+        ),
+    )
     args = parser.parse_args(argv)
 
     if args.dry_run:
@@ -809,6 +819,7 @@ def main(
             skip_local=args.skip_local,
             encoder=encoder,
             transport=transport,
+            token_env=args.token_env,
         )
     except ParityGateError as error:
         print(render_report(error.report))
