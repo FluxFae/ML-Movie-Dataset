@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +24,7 @@ from ml_movie_data.rag.load_rag_index import (
     resolve_dsn,
     verify_index,
 )
+from ml_movie_data.rag.neon_loader import build_generation_record, load_index
 
 DSN = "postgresql://user:secret@ep-example.eu-central-1.aws.neon.tech/mmd"
 
@@ -257,10 +259,12 @@ def test_read_artifacts_loads_chunks_embeddings_and_index_metadata(tmp_path: Pat
 
 
 def test_default_artifacts_dir_is_absolute_and_inside_the_repository() -> None:
+    # artifacts/ is gitignored, so only the path shape can be asserted:
+    # a fresh clone and CI never have the directory.
     assert DEFAULT_ARTIFACTS_DIR.is_absolute()
     assert DEFAULT_ARTIFACTS_DIR.name == "rag"
     assert DEFAULT_ARTIFACTS_DIR.parent.name == "artifacts"
-    assert DEFAULT_ARTIFACTS_DIR.is_dir()
+    assert DEFAULT_ARTIFACTS_DIR.parts[-2:] == ("artifacts", "rag")
 
 
 def test_read_artifacts_names_every_missing_file(tmp_path: Path) -> None:
@@ -277,6 +281,25 @@ def _hits() -> list[tuple[object, ...]]:
         (100, 0, "Movie 0", "Plot text for movie 0.", 0.9999999),
         (101, 0, "Movie 1", "Plot text for movie 1.", 0.42),
     ]
+
+
+class FailingBatchCursor(FakeCursor):
+    """Fake cursor whose second ``executemany`` batch raises mid-load."""
+
+    def __init__(self, db: FakeConnection) -> None:
+        super().__init__(db)
+        self.batches = 0
+
+    def executemany(self, sql: str, params_seq: list[object]) -> None:
+        self.batches += 1
+        if self.batches == 2:
+            raise RuntimeError("chunk batch rejected")
+        super().executemany(sql, params_seq)
+
+
+class FailingBatchConnection(FakeConnection):
+    def cursor(self) -> FailingBatchCursor:
+        return FailingBatchCursor(self)
 
 
 def test_verify_index_orders_by_cosine_distance_and_reports_the_top_hit() -> None:
@@ -360,6 +383,61 @@ def test_load_from_artifacts_applies_schema_then_writes_then_verifies(tmp_path: 
     assert connection.commits == 2
 
 
+def _record(chunks: pd.DataFrame) -> dict[str, object]:
+    return build_generation_record(
+        chunks,
+        generation="mmd-v1",
+        embedder_name="hf:google/embeddinggemma-2@abc123",
+        embedder_dim=4,
+        content_hash="deadbeef",
+    )
+
+
+def test_load_index_never_promotes_the_alias_when_a_chunk_batch_fails() -> None:
+    chunks = _chunks(3)
+    embeddings = _embeddings(3)
+    connection = FailingBatchConnection(_hits())
+    with pytest.raises(RuntimeError, match="chunk batch rejected"):
+        load_index(
+            connection,
+            _record(chunks),
+            chunks,
+            embeddings,
+            alias="mmd-prod",
+            batch_size=2,
+        )
+    statements = [sql for sql, _params in connection.statements]
+    assert not any("rag_index_alias" in sql for sql in statements)
+    assert connection.commits == 0
+
+
+def test_load_from_artifacts_does_not_commit_the_promotion_when_verification_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    artifacts = _write_artifacts(tmp_path)
+    connection = FakeConnection(_hits())
+
+    def failing_verify(*args: object, **kwargs: object) -> dict[str, object]:
+        raise ValueError("live self-retrieval failed")
+
+    monkeypatch.setattr(loader, "verify_index", failing_verify)
+    with pytest.raises(ValueError, match="live self-retrieval failed"):
+        load_from_artifacts(artifacts, dsn=DSN, connect=RecordingConnect(connection))
+    # Only the schema DDL committed; the promotion never became visible.
+    assert connection.commits == 1
+    assert any("rag_index_alias" in sql for sql, _params in connection.statements)
+
+
+def test_load_from_artifacts_validates_artifacts_before_opening_a_connection(
+    tmp_path: Path,
+) -> None:
+    artifacts = _write_artifacts(tmp_path, embeddings=np.ones((3, 8), dtype=np.float32))
+    connect = RecordingConnect(FakeConnection(_hits()))
+    with pytest.raises(ValueError, match="dimension"):
+        load_from_artifacts(artifacts, dsn=DSN, connect=connect)
+    assert connect.dsns == []
+
+
 def test_load_from_artifacts_uses_the_metrics_identity_by_default(tmp_path: Path) -> None:
     artifacts = _write_artifacts(tmp_path)
     connection = FakeConnection(_hits())
@@ -391,6 +469,20 @@ def test_load_from_artifacts_fails_closed_on_dimension_mismatch(tmp_path: Path) 
     with pytest.raises(ValueError, match="dimension"):
         load_from_artifacts(artifacts, dsn=DSN, connect=RecordingConnect(connection))
     assert connection.statements == []
+
+
+def test_main_rejects_a_non_postgres_dsn_without_leaking_the_secret(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        sys, "argv", ["load_rag_index", "--dsn", "postgresql+psycopg://user:S3CRET@host/db"]
+    )
+    monkeypatch.setattr(loader, "load_environment", lambda **kwargs: [])
+    with pytest.raises(ValueError, match="postgres"):
+        loader.main()
+    captured = capsys.readouterr()
+    assert "S3CRET" not in captured.out
+    assert "S3CRET" not in captured.err
 
 
 def test_render_load_report_states_the_live_evidence(tmp_path: Path) -> None:
