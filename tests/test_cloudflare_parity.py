@@ -109,7 +109,7 @@ class FakeTransport:
         return 200, json.dumps(result).encode("utf-8")
 
     def sent_texts(self) -> list[list[str]]:
-        return [list(request["payload"]["text"]) for request in self.requests]
+        return [list(request["payload"]["input"]) for request in self.requests]
 
 
 class ExplodingTransport:
@@ -126,7 +126,7 @@ def _responder(cosine_for: Any = None) -> Any:
 
     def responder(payload: dict[str, Any]) -> dict[str, Any]:
         rows: list[list[float]] = []
-        for index, text in enumerate(payload["text"]):
+        for index, text in enumerate(payload["input"]):
             target = 0.9999 if cosine_for is None else float(cosine_for(text))
             rows.append([float(value) for value in _rotate(_base_vector(text), target, seed=index)])
         return {"success": True, "result": {"data": rows}}
@@ -728,3 +728,58 @@ def test_http_failure_without_an_error_envelope_still_names_the_status() -> None
         embed_with_workers_ai(
             ["one text"], account_id=ACCOUNT_ID, token=TOKEN, transport=failing_transport
         )
+
+
+def _openai_body(vectors: list[list[float]]) -> bytes:
+    return json.dumps(
+        {
+            "success": True,
+            "result": {
+                "object": "list",
+                "model": CLOUDFLARE_MODEL_ID,
+                "data": [
+                    {"object": "embedding", "index": index, "embedding": vector}
+                    for index, vector in enumerate(vectors)
+                ],
+                "usage": {"prompt_tokens": 8, "total_tokens": 8},
+            },
+        }
+    ).encode()
+
+
+def test_parse_accepts_the_openai_embedding_shape() -> None:
+    body = _openai_body([[0.5] * DIM, [0.25] * DIM])
+    matrix = parse_cloudflare_vectors(body, expected_rows=2, dim=DIM)
+    assert matrix.shape == (2, DIM)
+    assert matrix[0][0] == pytest.approx(0.5)
+
+
+def test_parse_rejects_embeddings_returned_out_of_order() -> None:
+    body = json.dumps(
+        {
+            "success": True,
+            "result": {
+                "data": [
+                    {"object": "embedding", "index": 1, "embedding": [0.5] * DIM},
+                    {"object": "embedding", "index": 0, "embedding": [0.25] * DIM},
+                ]
+            },
+        }
+    ).encode()
+    with pytest.raises(CloudflareParityError, match="out of order"):
+        parse_cloudflare_vectors(body, expected_rows=2, dim=DIM)
+
+
+def test_embed_sends_the_input_key_this_model_expects() -> None:
+    seen: list[object] = []
+
+    def transport(url: str, *, headers: dict[str, str], payload: object):
+        seen.append(payload)
+        texts = payload["input"]
+        return 200, _openai_body([[0.1] * DIM for _ in texts])
+
+    matrix = embed_with_workers_ai(
+        ["a", "b"], account_id=ACCOUNT_ID, token=TOKEN, transport=transport
+    )
+    assert seen == [{"input": ["a", "b"]}]
+    assert matrix.shape == (2, DIM)
