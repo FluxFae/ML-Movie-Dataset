@@ -1,8 +1,9 @@
 """Load the exported Plot RAG artifacts into the Neon pgvector database.
 
 A load is all-or-nothing from the reader's point of view: the schema is applied
-first, the generation is written under its own name, the alias is promoted last,
-and a live cosine query proves the alias answers before the command succeeds.
+first, the generation is written under its own name, the alias is promoted, and a
+live cosine query proves the alias answers before the promotion is committed. A
+generation that fails the gate is never promoted.
 The connection string comes from ``DATABASE_URL`` (or ``--dsn``) and is never
 stored in the repository.
 """
@@ -186,7 +187,7 @@ def load_from_artifacts(
     batch_size: int = DEFAULT_BATCH_SIZE,
     connect: Callable[[str], Any] | None = None,
 ) -> dict[str, Any]:
-    """Apply the schema, write one generation, promote the alias, verify live."""
+    """Apply the schema, write one generation, promote the alias, verify before commit."""
     chunks_df, embeddings, index = read_artifacts(artifacts_dir)
     _validate_shapes(chunks_df, embeddings, index)
     generation_name = generation or str(index["generation"])
@@ -204,6 +205,19 @@ def load_from_artifacts(
 
     own_connection = connect is None
     connection = (connect or _connect)(dsn)
+    verified: list[dict[str, Any]] = []
+
+    def verify_before_commit(gate_connection: Any) -> None:
+        """Prove the promoted alias answers, inside the promotion's transaction."""
+        verified.append(
+            verify_index(
+                gate_connection,
+                alias=alias_name,
+                query_vector=embeddings[0],
+                expected_tmdb_id=int(chunks_df.iloc[0]["tmdb_id"]),
+            )
+        )
+
     try:
         apply_schema(connection)
         written = load_index(
@@ -214,12 +228,7 @@ def load_from_artifacts(
             alias=alias_name,
             batch_size=batch_size,
             replace=replace,
-        )
-        verify = verify_index(
-            connection,
-            alias=alias_name,
-            query_vector=embeddings[0],
-            expected_tmdb_id=int(chunks_df.iloc[0]["tmdb_id"]),
+            verify_before_commit=verify_before_commit,
         )
     finally:
         if own_connection:
@@ -228,7 +237,7 @@ def load_from_artifacts(
         **written,
         "embedder_dim": int(index["embedder_dim"]),
         "embedder_name": str(index["embedder_name"]),
-        "verify": verify,
+        "verify": verified[0],
     }
 
 

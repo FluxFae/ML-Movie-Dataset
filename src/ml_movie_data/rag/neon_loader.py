@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 import numpy as np
@@ -175,8 +175,14 @@ def load_index(
     alias: str = DEFAULT_ALIAS,
     batch_size: int = DEFAULT_BATCH_SIZE,
     replace: bool = False,
+    verify_before_commit: Callable[[Any], Any] | None = None,
 ) -> dict[str, Any]:
-    """Write one generation, its chunk vectors, and promote the alias."""
+    """Write one generation, its chunk vectors, promote the alias, then commit.
+
+    ``verify_before_commit`` runs after the alias UPSERT and before the commit, so
+    a callback that raises keeps the promotion (and the whole generation) out of
+    every other reader's view.
+    """
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
     generation = _validate_identifier(generation_record["generation"], "generation")
@@ -209,6 +215,8 @@ def load_index(
         for batch in _batched(rows, batch_size):
             cursor.executemany(INSERT_CHUNKS_SQL, batch)
         cursor.execute(UPSERT_ALIAS_SQL, (alias, generation))
+    if verify_before_commit is not None:
+        verify_before_commit(connection)
     connection.commit()
 
     return {

@@ -69,7 +69,7 @@ uv sync --extra dev --extra rag
 
 ### Loading the index into Neon
 
-The loader applies the pgvector schema, writes the generation under its own name, promotes the alias last, and proves the alias answers with a live cosine query against `rag_chunk_vector` before exiting successfully. The connection string comes from `DATABASE_URL`; the command loads `.env.local` (then `.env`) from the working directory or the repository root and never prints the value. Artifacts resolve from the repository, so the command works from any directory.
+The loader applies the pgvector schema, writes the generation under its own name, promotes the alias, and proves the alias answers with a live cosine query against `rag_chunk_vector` before the promotion is committed: a generation that fails the gate is never promoted and the command exits non-zero. The connection string comes from `DATABASE_URL`; the command loads `.env.local` (then `.env`) from the working directory or the repository root and never prints the value. Artifacts resolve from the repository, so the command works from any directory.
 
 ```bash
 # .env.local (gitignored): the Neon project's direct connection string
