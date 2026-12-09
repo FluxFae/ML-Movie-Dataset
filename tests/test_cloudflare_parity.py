@@ -683,3 +683,14 @@ def test_select_sample_applies_the_seed_to_the_exported_cases(tmp_path: Path) ->
         other.query_texts,
         other.relevant_tmdb_ids,
     )
+
+
+def test_resolve_token_reads_a_custom_variable_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(TOKEN_ENV_VAR, raising=False)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN_PROJECT", TOKEN)
+    assert resolve_token(name="CLOUDFLARE_API_TOKEN_PROJECT") == TOKEN
+    with pytest.raises(ValueError, match=TOKEN_ENV_VAR):
+        resolve_token()
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN_PROJECT", raising=False)
+    with pytest.raises(ValueError, match="CLOUDFLARE_API_TOKEN_PROJECT"):
+        resolve_token(name="CLOUDFLARE_API_TOKEN_PROJECT")
