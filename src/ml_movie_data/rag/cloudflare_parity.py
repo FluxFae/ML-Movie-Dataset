@@ -238,6 +238,10 @@ def parse_cloudflare_vectors(body: bytes | str, *, expected_rows: int, dim: int)
             f"Cloudflare Workers AI returned vectors of shape {matrix.shape} "
             f"instead of ({expected_rows}, {dim})"
         )
+    if not np.all(np.isfinite(matrix)):
+        raise CloudflareParityError(
+            "Cloudflare Workers AI returned a vector with a NaN or infinite component"
+        )
     return matrix
 
 
@@ -303,7 +307,11 @@ def _select_queries(
         frame = pd.read_parquet(cases_path)
         if frame.empty:
             raise ValueError(f"{CASES_FILENAME} holds no self-retrieval queries")
-        selected = frame.head(sample_size).to_dict("records")
+        exported = frame.to_dict("records")
+        order = np.random.default_rng(seed).permutation(len(exported))[
+            : min(sample_size, len(exported))
+        ]
+        selected = [exported[int(position)] for position in order]
         queries = tuple(str(record["query"]) for record in selected)
         relevant = tuple(
             frozenset(int(value) for value in record["relevant_tmdb_ids"]) for record in selected
@@ -488,6 +496,9 @@ def check_thresholds(
 ) -> dict[str, Any]:
     """Fail-closed arithmetic over the three thresholds, naming every unmet one."""
     failed: list[str] = []
+    # A NaN metric makes every comparison below False, so check finiteness first.
+    if not (np.isfinite(mean_cosine) and np.isfinite(min_cosine) and np.isfinite(agreement_rate)):
+        failed.append("non_finite_metric")
     if mean_cosine < min_mean_cosine:
         failed.append("mean_cosine")
     if min_cosine < min_min_cosine:
@@ -788,9 +799,9 @@ def main(
     loaded = load_environment()
     if loaded:
         print("Loaded environment from: " + ", ".join(str(path) for path in loaded))
-    if encoder is None and not args.skip_local:
-        encoder = _default_encoder(device=args.device)
     try:
+        if encoder is None and not args.skip_local:
+            encoder = _default_encoder(device=args.device)
         report = run_parity_gate(
             args.artifacts_dir,
             out=args.out,
