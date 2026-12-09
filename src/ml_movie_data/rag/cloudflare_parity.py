@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import urllib.error
 import urllib.request
 from collections import Counter
@@ -801,6 +802,11 @@ def main(
     except ParityGateError as error:
         print(render_report(error.report))
         raise SystemExit("Cloudflare parity gate failed") from None
+    except SystemExit:
+        raise
+    except Exception as exc:  # CLI boundary: one clean line, never a traceback
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     print(render_report(report))
     print(f"Artifact: {args.out}")
 
