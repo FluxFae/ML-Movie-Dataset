@@ -38,6 +38,9 @@ rag = [
     "psycopg[binary]>=3.2.0",
     "python-dotenv>=1.0.0",
 ]
+publish = [
+    "huggingface_hub>=0.26.0",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ml_movie_data"]
