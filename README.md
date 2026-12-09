@@ -87,6 +87,20 @@ uv sync --extra dev --extra rag --extra recommender --extra sentiment
 
 Sync **every** extra you use: `uv sync` prunes the extras it was not asked for, and the `rag` extra alone would drop the recommender and sentiment dependencies and replace the CUDA torch build with the CPU wheel.
 
+### Cloudflare parity (S5)
+
+`ml_movie_data.rag.cloudflare_parity` re-runs the parity gate between the local model and Workers AI: it embeds a seeded 400-text sample (200 self-retrieval queries plus 200 document chunks) both locally with `google/embeddinggemma-2` at fp32 and through `@cf/google/embeddinggemma-2`, then compares vector distance and top-5 retrieval agreement.
+
+```bash
+# sample selection only: no request, no credentials needed
+.venv/Scripts/python.exe -m ml_movie_data.rag.cloudflare_parity --dry-run
+
+# the gate: needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (Workers AI: Read)
+.venv/Scripts/python.exe -m ml_movie_data.rag.cloudflare_parity
+```
+
+Thresholds: mean cosine ≥ 0.99, minimum cosine ≥ 0.95, and top-5 agreement ≥ 90% (at least 4 of the 5 returned `tmdb_id`s must match). `artifacts/rag/cloudflare_parity.json` is written only when every threshold passes; a failing run exits non-zero and writes nothing. Credentials are read from the local dotenv files and never printed.
+
 ## Hugging Face Publishing
 
 `ml_movie_data.publish_hf` publishes the catalog, the sentiment ONNX model and the recommender artifacts to the Hub. It is **dry-run by default**: it prints the exact `local -> repo_path` plan, needs no token and performs no network call. Planning refuses to include a dotenv file, `.git`, `.venv`, `data/` or the Wikipedia growth cache, and fails closed when a required artifact is missing.
