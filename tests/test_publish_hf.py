@@ -34,7 +34,6 @@ SENTIMENT_UPLOADS = [
     ("artifacts/sentiment/onnx_int8/config.json", "config.json"),
     ("artifacts/sentiment/onnx_int8/tokenizer.json", "tokenizer.json"),
     ("artifacts/sentiment/onnx_int8/tokenizer_config.json", "tokenizer_config.json"),
-    ("artifacts/sentiment/sentiment_metrics.json", "sentiment_metrics.json"),
     ("docs/MODEL_CARD.md", "README.md"),
 ]
 
@@ -751,3 +750,13 @@ def test_main_reports_a_refused_plan_as_one_error_line(
     assert api.calls == []
     assert TOKEN not in captured.out
     assert TOKEN not in captured.err
+
+
+def test_build_plan_for_sentiment_never_ships_a_metrics_file(tmp_path: Path) -> None:
+    """The serving numbers stay internal, so the public repo has a fixed JSON surface."""
+    root = _make_root(tmp_path, SENTIMENT_UPLOADS)
+
+    plan = build_plan("sentiment", root=root)
+
+    json_paths = sorted(u.repo_path for u in plan.uploads if u.repo_path.endswith(".json"))
+    assert json_paths == ["config.json", "tokenizer.json", "tokenizer_config.json"]

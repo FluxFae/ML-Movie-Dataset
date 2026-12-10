@@ -73,7 +73,6 @@ TARGETS: dict[str, Target] = {
             ("artifacts/sentiment/onnx_int8/config.json", "config.json"),
             ("artifacts/sentiment/onnx_int8/tokenizer.json", "tokenizer.json"),
             ("artifacts/sentiment/onnx_int8/tokenizer_config.json", "tokenizer_config.json"),
-            ("artifacts/sentiment/sentiment_metrics.json", "sentiment_metrics.json"),
             ("docs/MODEL_CARD.md", "README.md"),
         ),
     ),
