@@ -122,7 +122,7 @@ $env:HF_TOKEN = "hf_..."
 .venv/Scripts/python.exe -m ml_movie_data.publish_hf dataset --push
 ```
 
-Each target ships its card as the repository README (`docs/DATASET_CARD.md`, `docs/MODEL_CARD.md`, `docs/MODEL_CARD_RECOMMENDER.md`). The namespace defaults to `ml-movie-data` and is overridden with `--namespace` or `HF_NAMESPACE`.
+Each target ships its card as the repository README (`docs/DATASET_CARD.md`, `docs/MODEL_CARD.md`, `docs/MODEL_CARD_RECOMMENDER.md`). The namespace defaults to `FluxFae` (the owner the cards cite) and is overridden with `--namespace` or `HF_NAMESPACE`.
 
 ## Continuous integration
 

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_NAMESPACE = "ml-movie-data"
+DEFAULT_NAMESPACE = "FluxFae"
 NAMESPACE_ENV_VAR = "HF_NAMESPACE"
 TOKEN_ENV_VAR = "HF_TOKEN"
 GROWTH_CACHE = Path("artifacts") / "catalog" / "wikipedia_plot_cache.jsonl"
@@ -41,7 +41,7 @@ class Target:
 TARGETS: dict[str, Target] = {
     "dataset": Target(
         repo_type="dataset",
-        repo_name="ml-movie-catalog",
+        repo_name="ml-movie-catalog-2026",
         files=(
             ("artifacts/catalog/master_catalog.parquet", "data/master_catalog.parquet"),
             (

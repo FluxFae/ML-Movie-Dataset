@@ -62,13 +62,13 @@ dataset_info:
 # 1. Hugging Face Datasets: one config, one split, 85,600 rows
 from datasets import load_dataset
 
-ds = load_dataset("FluxFae/ml-movie-catalog", split="train")
+ds = load_dataset("FluxFae/ml-movie-catalog-2026", split="train")
 ds[0]["title"], ds[0]["year"], ds[0]["plot_source"], ds[0]["plot_license"]
 
 # 2. Plain pandas over the Parquet file (no `datasets` needed)
 import pandas as pd
 
-df = pd.read_parquet("hf://datasets/FluxFae/ml-movie-catalog/data/master_catalog_enriched.parquet")
+df = pd.read_parquet("hf://datasets/FluxFae/ml-movie-catalog-2026/data/master_catalog_enriched.parquet")
 with_plots = df[df["has_plot_summary"]]            # 20,298 rows
 modern = df[(df["year"] >= 2013) & df["has_plot_summary"]]   # 2,884 rows
 ```
@@ -230,7 +230,7 @@ python -m ml_movie_data.catalog.enrich_wikipedia \
   year      = {2026},
   publisher = {Hugging Face},
   version   = {1.0.0},
-  url       = {https://huggingface.co/datasets/FluxFae/ml-movie-catalog},
+  url       = {https://huggingface.co/datasets/FluxFae/ml-movie-catalog-2026},
   note      = {Plot summaries CC-BY-SA-3.0 (CMU) and CC-BY-SA-4.0 (Wikipedia); MovieLens-derived columns are non-commercial}
 }
 ```
