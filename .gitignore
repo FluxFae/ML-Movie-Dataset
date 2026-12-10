@@ -25,3 +25,7 @@ htmlcov/
 .env
 .env.*
 !.env.example
+
+# Internal tracking and agent memory (kept on disk, never versioned or published)
+odd/
+.engram/
