@@ -6,9 +6,14 @@ ordered ``(local_path, repo_path)`` upload list plus the target repository id, a
 it refuses before any network call when a required local file is missing or when a
 path is one of the things that must never leave this machine: a dotenv file,
 ``.git``, ``.venv``, the raw ``data/`` datasets or the Wikipedia plot growth cache.
+A path that resolves outside the checkout is refused too, because a symlink or a
+``..`` segment could otherwise ship a file nothing in this repository reviews.
 Pushing takes that plan, requires ``HF_TOKEN`` in the environment and uploads each
 file through an injected ``HfApi``. The token is never printed, logged, stored or
 included in a summary: neither the dry-run plan nor the push report contains it.
+When an upload fails partway, ``PushFailed`` reports which repository paths already
+reached the Hub and the CLI prints that accounting before exiting non-zero, so a
+half-published repository is visible without querying the Hub again.
 """
 
 from __future__ import annotations
@@ -104,6 +109,38 @@ class UploadPlan:
     uploads: tuple[Upload, ...]
 
 
+def _file_count(count: int) -> str:
+    """Render ``count`` with a matching plural, so a report reads as prose."""
+    return f"{count} file" if count == 1 else f"{count} files"
+
+
+def _uploaded_summary(uploaded: list[tuple[str, int]]) -> str:
+    """Render the uploaded repository paths and sizes; never a local path or token."""
+    if not uploaded:
+        return "nothing"
+    return ", ".join(f"{repo_path} ({size} bytes)" for repo_path, size in uploaded)
+
+
+class PushFailed(RuntimeError):
+    """A push that stopped partway, carrying the exact Hub state it left behind.
+
+    ``uploaded`` holds ``(repo_path, size_bytes)`` for every file that reached the
+    Hub, in plan order, and ``failed_path`` is the repository path that failed. The
+    message names only repository paths, so it never leaks the token or a local
+    absolute path.
+    """
+
+    def __init__(self, uploaded: list[tuple[str, int]], failed_path: str) -> None:
+        self.uploaded = list(uploaded)
+        self.failed_path = failed_path
+        super().__init__(
+            f"push failed while uploading {failed_path}: "
+            f"{_file_count(len(self.uploaded))} uploaded before the failure "
+            f"(already on the Hub: {_uploaded_summary(self.uploaded)}); "
+            "the Hub is partially published"
+        )
+
+
 def _refusal_reason(path: Path, root: Path) -> str | None:
     """Return why ``path`` must never be published, or ``None`` when it may be."""
     resolved = Path(path).resolve()
@@ -115,7 +152,9 @@ def _refusal_reason(path: Path, root: Path) -> str | None:
     try:
         relative = resolved.relative_to(Path(root).resolve())
     except ValueError:
-        return None
+        # A symlink or a ``..`` segment can resolve past the checkout; uploading it
+        # would ship whatever it points at, so an escaping path fails closed.
+        return "it resolves outside the checkout (such a path cannot be reviewed here)"
     if RAW_DATA_DIR in relative.parts:
         return f"it is inside {RAW_DATA_DIR}/ (the raw datasets never leave this machine)"
     if relative == GROWTH_CACHE:
@@ -186,19 +225,27 @@ def build_plan(
 def push_plan(
     plan: UploadPlan, *, token: str | None = None, api: Any = None
 ) -> list[tuple[str, int]]:
-    """Upload every planned file after creating the repository; return ``(path, bytes)``."""
+    """Upload every planned file after creating the repository; return ``(path, bytes)``.
+
+    A provider failure stops the push and raises ``PushFailed`` carrying every file
+    already uploaded, in plan order, so the caller can state the Hub's state.
+    """
     resolved = resolve_token(token)
     client = api if api is not None else default_api(resolved)
     client.create_repo(repo_id=plan.repo_id, repo_type=plan.repo_type, exist_ok=True)
     uploaded: list[tuple[str, int]] = []
     for upload in plan.uploads:
-        client.upload_file(
-            path_or_fileobj=str(upload.local_path),
-            path_in_repo=upload.repo_path,
-            repo_id=plan.repo_id,
-            repo_type=plan.repo_type,
-        )
-        uploaded.append((upload.repo_path, upload.local_path.stat().st_size))
+        size = upload.local_path.stat().st_size
+        try:
+            client.upload_file(
+                path_or_fileobj=str(upload.local_path),
+                path_in_repo=upload.repo_path,
+                repo_id=plan.repo_id,
+                repo_type=plan.repo_type,
+            )
+        except Exception as error:
+            raise PushFailed(uploaded, upload.repo_path) from error
+        uploaded.append((upload.repo_path, size))
     return uploaded
 
 
@@ -261,7 +308,15 @@ def main(argv: list[str] | None = None, *, api: Any = None, root: Path | None = 
     )
     args = parser.parse_args(argv)
 
-    result = run_publish(args.target, push=args.push, api=api, root=root, namespace=args.namespace)
+    try:
+        result = run_publish(
+            args.target, push=args.push, api=api, root=root, namespace=args.namespace
+        )
+    except PushFailed as failure:
+        # A human has to know the Hub state without re-querying it, so the accounting
+        # goes to stdout and the process fails; the message holds no local path.
+        print(failure)
+        raise SystemExit(1) from None
     print(render_plan(result["plan"], dry_run=result["dry_run"]))
     if not result["dry_run"]:
         print("Uploaded:")

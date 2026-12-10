@@ -69,7 +69,7 @@ uv sync --extra dev --extra rag
 
 ### Loading the index into Neon
 
-The loader applies the pgvector schema, writes the generation under its own name, promotes the alias, and proves the alias answers with a live cosine query against `rag_chunk_vector` before the promotion is committed: a generation that fails the gate is never promoted and the command exits non-zero. The connection string comes from `DATABASE_URL`; the command loads `.env.local` (then `.env`) from the working directory or the repository root and never prints the value. Artifacts resolve from the repository, so the command works from any directory.
+The loader applies the pgvector schema, writes the generation under its own name, promotes the alias, and proves the alias answers with a live cosine query against `rag_chunk_vector` before the promotion is committed: a generation that fails the gate is never promoted and the command exits non-zero. The connection string comes from `DATABASE_URL`; the command loads `.env.local` (then `.env`) from the working directory or the repository root and never prints the value. The first file to define a variable wins, so a value a later file cannot override is announced by name (never by value) instead of being dropped silently, and loaded paths print relative to the checkout. A rejected connection string is never echoed back, not even in part. Artifacts resolve from the repository, so the command works from any directory.
 
 ```bash
 # .env.local (gitignored): the Neon project's direct connection string
@@ -107,7 +107,7 @@ Measured on 2026-12-09 (seed `20261204`, 200 queries + 200 documents): mean cosi
 
 ## Hugging Face Publishing
 
-`ml_movie_data.publish_hf` publishes the catalog, the sentiment ONNX model and the recommender artifacts to the Hub. It is **dry-run by default**: it prints the exact `local -> repo_path` plan, needs no token and performs no network call. Planning refuses to include a dotenv file, `.git`, `.venv`, `data/` or the Wikipedia growth cache, and fails closed when a required artifact is missing.
+`ml_movie_data.publish_hf` publishes the catalog, the sentiment ONNX model and the recommender artifacts to the Hub. It is **dry-run by default**: it prints the exact `local -> repo_path` plan, needs no token and performs no network call. Planning refuses to include a dotenv file, `.git`, `.venv`, `data/`, the Wikipedia growth cache, or any path that resolves outside the checkout (a symlinked artifact store included), and fails closed when a required artifact is missing. A `--push` that fails partway reports exactly which repository paths were already uploaded and exits non-zero, so the Hub state is never a guess; the token is never printed.
 
 ```bash
 uv sync --extra dev --extra publish
