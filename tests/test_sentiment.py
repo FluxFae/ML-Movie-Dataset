@@ -29,6 +29,7 @@ from ml_movie_data.sentiment.train_sentiment import (
     recompute_metric_gates,
     summarize_gates,
     train_and_eval_tfidf_baseline,
+    write_export_config,
 )
 
 
@@ -401,3 +402,27 @@ def test_summarize_gates_is_ascii_safe_for_console_output() -> None:
     assert "ctai_behavioral_gate: FAIL" in summary
     assert "invariance: 286/300" in summary
     assert "failures: 1" in summary
+
+
+def test_write_export_config_publishes_the_label_map_the_onnx_actually_emits(
+    tmp_path: Path,
+) -> None:
+    """A downloaded ONNX is unreadable without knowing which logit means what.
+
+    ``RobertaConfig(num_labels=2)`` names its outputs ``LABEL_0``/``LABEL_1``, which
+    says nothing about this model, so the exported config must carry the real map.
+    """
+    from transformers import AutoConfig, RobertaConfig
+
+    written = write_export_config(RobertaConfig(num_labels=2), tmp_path)
+    payload = json.loads(written.read_text(encoding="utf-8"))
+
+    assert written.name == "config.json"
+    assert payload["id2label"] == {"0": "NEGATIVE", "1": "POSITIVE"}
+    assert payload["label2id"] == {"NEGATIVE": 0, "POSITIVE": 1}
+    assert payload["architectures"] == ["RobertaForSequenceClassification"]
+    assert payload["model_type"] == "roberta"
+
+    # What a consumer actually gets: ``num_labels`` is derived from ``id2label`` at load
+    # time, so it is asserted through the loader instead of as a key in the file.
+    assert AutoConfig.from_pretrained(str(tmp_path)).num_labels == 2

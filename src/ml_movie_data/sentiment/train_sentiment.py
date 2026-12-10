@@ -41,6 +41,13 @@ DEFAULT_MAX_LENGTH = 256
 DEFAULT_LR = 2e-5
 DEFAULT_VAL_RATIO = 0.1
 DEFAULT_RANDOM_STATE = 42
+
+# The label map is part of the exported contract: a downloaded ONNX is useless until a
+# consumer can tell which logit means what. Declared once, used to build the model and
+# written into the exported ``config.json``.
+ID2LABEL = {0: "NEGATIVE", 1: "POSITIVE"}
+LABEL2ID = {"NEGATIVE": 0, "POSITIVE": 1}
+EXPORT_ARCHITECTURE = "RobertaForSequenceClassification"
 MAX_QUANTIZATION_DROP = 0.015
 # A baseline must be beaten by a margin a reviewer would accept as a real difference,
 # not by a rounding-level win that a single extra epoch of luck could manufacture.
@@ -182,7 +189,9 @@ def fine_tune_transformer(
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     tokenizer = AutoTokenizer.from_pretrained(model_name)
-    model = AutoModelForSequenceClassification.from_pretrained(model_name, num_labels=2)
+    model = AutoModelForSequenceClassification.from_pretrained(
+        model_name, num_labels=len(ID2LABEL), id2label=dict(ID2LABEL), label2id=dict(LABEL2ID)
+    )
     model.to(device)
 
     def _collate(batch: list[tuple[str, int]]) -> dict[str, torch.Tensor]:
@@ -289,6 +298,25 @@ def fine_tune_transformer(
     return model, tokenizer, train_info
 
 
+def write_export_config(
+    config: Any, onnx_dir: Path, *, architecture: str = EXPORT_ARCHITECTURE
+) -> Path:
+    """Write the ``config.json`` that makes the exported ONNX self-describing.
+
+    ``transformers`` names a two-label head ``LABEL_0``/``LABEL_1`` unless told otherwise,
+    which leaves a downloaded graph ambiguous about which logit is which. The exported
+    config therefore always carries ``ID2LABEL``/``LABEL2ID`` and the architecture of the
+    graph, never the defaults inherited from the checkpoint.
+    """
+    config.id2label = dict(ID2LABEL)
+    config.label2id = dict(LABEL2ID)
+    config.num_labels = len(ID2LABEL)
+    config.architectures = [architecture]
+    path = Path(onnx_dir) / "config.json"
+    config.save_pretrained(str(onnx_dir))
+    return path
+
+
 def export_to_onnx_int8(
     model: torch.nn.Module,
     tokenizer: Any,
@@ -345,6 +373,7 @@ def export_to_onnx_int8(
         weight_type=QuantType.QInt8,
     )
     tokenizer.save_pretrained(str(onnx_dir))
+    write_export_config(cpu_model.config, onnx_dir, architecture=type(cpu_model).__name__)
 
     fp32_mb = fp32_path.stat().st_size / (1024 * 1024)
     int8_mb = int8_path.stat().st_size / (1024 * 1024)

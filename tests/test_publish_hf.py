@@ -31,6 +31,7 @@ DATASET_UPLOADS = [
 
 SENTIMENT_UPLOADS = [
     ("artifacts/sentiment/onnx_int8/model_int8.onnx", "model_int8.onnx"),
+    ("artifacts/sentiment/onnx_int8/config.json", "config.json"),
     ("artifacts/sentiment/onnx_int8/tokenizer.json", "tokenizer.json"),
     ("artifacts/sentiment/onnx_int8/tokenizer_config.json", "tokenizer_config.json"),
     ("artifacts/sentiment/sentiment_metrics.json", "sentiment_metrics.json"),
@@ -244,14 +245,14 @@ def test_build_plan_for_dataset_lists_the_catalog_artifacts_and_data_card(
     ] == DATASET_UPLOADS
 
 
-def test_build_plan_for_sentiment_lists_the_onnx_model_tokenizer_and_model_card(
+def test_build_plan_for_sentiment_lists_the_onnx_model_config_tokenizer_and_model_card(
     tmp_path: Path,
 ) -> None:
     root = _make_root(tmp_path, SENTIMENT_UPLOADS)
 
     plan = build_plan("sentiment", root=root)
 
-    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/movie-sentiment-onnx"
+    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/movie-review-sentiment-onnx-int8"
     assert plan.repo_type == "model"
     assert [
         (upload.local_path.relative_to(root).as_posix(), upload.repo_path)
@@ -461,7 +462,7 @@ def test_push_plan_creates_the_repo_then_uploads_every_file_in_order(
 
     assert api.call_names() == ["create_repo"] + ["upload_file"] * len(SENTIMENT_UPLOADS)
     create = api.calls[0][1]
-    assert create["repo_id"] == f"{DEFAULT_NAMESPACE}/movie-sentiment-onnx"
+    assert create["repo_id"] == f"{DEFAULT_NAMESPACE}/movie-review-sentiment-onnx-int8"
     assert create["repo_type"] == "model"
     assert create["exist_ok"] is True
     assert [repo_path for _local, repo_path in api.uploaded()] == [

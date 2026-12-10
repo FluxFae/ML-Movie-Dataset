@@ -67,9 +67,10 @@ TARGETS: dict[str, Target] = {
     ),
     "sentiment": Target(
         repo_type="model",
-        repo_name="movie-sentiment-onnx",
+        repo_name="movie-review-sentiment-onnx-int8",
         files=(
             ("artifacts/sentiment/onnx_int8/model_int8.onnx", "model_int8.onnx"),
+            ("artifacts/sentiment/onnx_int8/config.json", "config.json"),
             ("artifacts/sentiment/onnx_int8/tokenizer.json", "tokenizer.json"),
             ("artifacts/sentiment/onnx_int8/tokenizer_config.json", "tokenizer_config.json"),
             ("artifacts/sentiment/sentiment_metrics.json", "sentiment_metrics.json"),
