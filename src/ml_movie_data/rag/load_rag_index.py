@@ -15,7 +15,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -57,22 +57,73 @@ def local_env_paths(base_dir: Path | None = None) -> list[Path]:
     return [root / name for name in ENV_FILE_CANDIDATES if (root / name).is_file()]
 
 
-def load_environment(*, base_dir: Path | None = None, explicit: Path | None = None) -> list[Path]:
-    """Load the local dotenv files, keeping already-exported variables authoritative."""
+def _display_path(path: Path) -> str:
+    """Render a path relative to the checkout when it lives inside it, absolute otherwise."""
+    candidate = Path(path)
+    try:
+        return candidate.resolve().relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return str(candidate)
+
+
+def _shadowed_keys(path: Path) -> list[str]:
+    """Return the keys a dotenv file defines that the environment already holds."""
+    from dotenv import dotenv_values
+
+    return [key for key in dotenv_values(path) if key in os.environ]
+
+
+def load_environment(
+    *,
+    base_dir: Path | None = None,
+    explicit: Path | None = None,
+    shadowed: list[tuple[str, Path]] | None = None,
+) -> list[Path]:
+    """Load the local dotenv files, keeping already-exported variables authoritative.
+
+    Files load in ``ENV_FILE_CANDIDATES`` order and the first value wins, so a later
+    file can never correct an earlier one. When ``shadowed`` is given, every ignored
+    key is appended with the file that tried to set it, so the caller can say so
+    instead of silently keeping the older value.
+    """
     from dotenv import load_dotenv
+
+    def load_one(path: Path) -> None:
+        if shadowed is not None:
+            shadowed.extend((key, path) for key in _shadowed_keys(path))
+        load_dotenv(path, override=False)
 
     if explicit is not None:
         path = Path(explicit)
         if not path.is_file():
             raise ValueError(f"env file {str(path)!r} does not exist")
-        load_dotenv(path, override=False)
+        load_one(path)
         return [path]
     loaded = local_env_paths(base_dir)
     if not loaded and base_dir is None:
         loaded = local_env_paths(REPO_ROOT)
     for path in loaded:
-        load_dotenv(path, override=False)
+        load_one(path)
     return loaded
+
+
+def environment_report_lines(
+    loaded: Sequence[Path], shadowed: Sequence[tuple[str, Path]]
+) -> list[tuple[str, bool]]:
+    """Return the dotenv report as ``(message, goes_to_stderr)`` pairs, never a value."""
+    lines: list[tuple[str, bool]] = []
+    if loaded:
+        rendered = ", ".join(_display_path(path) for path in loaded)
+        lines.append((f"Loaded environment from: {rendered}", False))
+    for key, path in shadowed:
+        lines.append(
+            (
+                f"warning: {key} from {_display_path(path)} was ignored because the "
+                "environment already sets it",
+                True,
+            )
+        )
+    return lines
 
 
 def resolve_dsn(explicit: str | None = None) -> str:
@@ -85,7 +136,8 @@ def resolve_dsn(explicit: str | None = None) -> str:
         )
     if not _POSTGRES_DSN_RE.match(dsn):
         raise ValueError(
-            f"connection string must be a postgres:// or postgresql:// URL, got {dsn[:16]}…"
+            "connection string must be a postgres:// or postgresql:// URL "
+            "(the value is a secret, so it is never echoed back)"
         )
     return dsn
 
@@ -306,9 +358,10 @@ def main() -> None:
 
 
 def _run(args: argparse.Namespace) -> None:
-    loaded = load_environment(explicit=args.env_file)
-    if loaded:
-        print("Loaded environment from: " + ", ".join(str(path) for path in loaded))
+    shadowed: list[tuple[str, Path]] = []
+    loaded = load_environment(explicit=args.env_file, shadowed=shadowed)
+    for message, to_stderr in environment_report_lines(loaded, shadowed):
+        print(message, file=sys.stderr if to_stderr else sys.stdout)
     dsn = resolve_dsn(args.dsn)
     if args.schema_only:
         connection = _connect(dsn)

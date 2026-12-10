@@ -16,6 +16,7 @@ from ml_movie_data.rag.load_rag_index import (
     DEFAULT_ARTIFACTS_DIR,
     MIN_SELF_SIMILARITY,
     apply_schema,
+    environment_report_lines,
     load_environment,
     load_from_artifacts,
     local_env_paths,
@@ -207,6 +208,62 @@ def test_load_environment_rejects_an_explicit_file_that_does_not_exist(
         load_environment(explicit=tmp_path / "missing.env")
 
 
+def test_load_environment_reports_a_value_a_later_file_cannot_override(
+    tmp_path: Path, isolated_environment: None
+) -> None:
+    _write_env_file(tmp_path / ENV_LOCAL, DSN)
+    _write_env_file(tmp_path / ENV_PLAIN, "postgresql://stale/db")
+    shadowed: list[tuple[str, Path]] = []
+
+    loaded = load_environment(base_dir=tmp_path, shadowed=shadowed)
+
+    assert [path.name for path in loaded] == [ENV_LOCAL, ENV_PLAIN]
+    assert os.environ["DATABASE_URL"] == DSN
+    assert [(key, path.name) for key, path in shadowed] == [("DATABASE_URL", ENV_PLAIN)]
+
+
+def test_environment_report_lines_warn_about_an_ignored_variable_without_its_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fixture lives in a nested directory under a patched REPO_ROOT, so the
+    # rendered line can only match when the path is shortened: a bare constant
+    # (or dropping _display_path) would print the directory prefix or the whole
+    # absolute path instead of "nested/local/.env".
+    monkeypatch.setattr(loader, "REPO_ROOT", tmp_path)
+    nested = tmp_path / "nested" / "local"
+    nested.mkdir(parents=True)
+    loaded_path = nested / ENV_LOCAL
+    ignored_path = nested / ENV_PLAIN
+    for path in (loaded_path, ignored_path):
+        path.write_text("", encoding="utf-8")
+
+    lines = environment_report_lines([loaded_path], [("DATABASE_URL", ignored_path)])
+
+    assert lines[0] == (f"Loaded environment from: nested/local/{ENV_LOCAL}", False)
+    assert lines[1] == (
+        f"warning: DATABASE_URL from nested/local/{ENV_PLAIN} was ignored because the "
+        "environment already sets it",
+        True,
+    )
+    for message, _stderr in lines:
+        assert str(nested) not in message
+        assert str(ignored_path) not in message
+    assert not any("postgresql://" in message for message, _stderr in lines)
+
+
+def test_display_path_is_repository_relative_inside_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loader, "REPO_ROOT", tmp_path)
+
+    inside = tmp_path / ".env.local"
+    inside.write_text("", encoding="utf-8")
+    assert loader._display_path(inside) == ".env.local"
+
+    outside = tmp_path.parent / "elsewhere" / ".env"
+    assert loader._display_path(outside) == str(outside)
+
+
 # --- DSN resolution -------------------------------------------------------
 
 
@@ -231,6 +288,16 @@ def test_resolve_dsn_fails_closed_without_a_connection_string(
 def test_resolve_dsn_rejects_a_non_postgres_connection_string() -> None:
     with pytest.raises(ValueError, match="postgres"):
         resolve_dsn("mysql://user@host/db")
+
+
+def test_resolve_dsn_refuses_a_non_postgres_url_without_echoing_it() -> None:
+    secret = "mysql://loader:s3cr3t-pass@db.example.internal/app"
+    with pytest.raises(ValueError) as excinfo:
+        resolve_dsn(secret)
+    message = str(excinfo.value)
+    assert "postgres:// or postgresql://" in message
+    for fragment in ("mysql", "loader", "s3cr3t", "example.internal"):
+        assert fragment not in message
 
 
 # --- schema ---------------------------------------------------------------
