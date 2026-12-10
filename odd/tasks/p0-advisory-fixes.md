@@ -1,0 +1,33 @@
+# Feature: p0-advisory-fixes
+
+- **Branch**: `fix/p0-advisory-fixes` (create from `main`)
+- **Project**: prj-ml-movie-data
+- **Origin**: the five P0 advisories of the deferred review ledger, executed in ID order.
+
+## Specs
+
+- **S1** (`R1-DSN-ECHO`, risk finding of `review-16ba801faeadea8d`): "resolve_dsn echoes the first 16 characters of a rejected DSN in its error message… the error path still prints part of the caller-supplied connection string, which is the one value the module promises never to store or print." A rejected DSN must be refused without echoing any part of its value.
+- **S2** (`R1-DOTENV-SILENT` / `R3-003`, plus `R4-003`): "dotenv first-wins precedence is documented as "then" in the README, so a stale file can shadow a corrected one without a word"; "loaded dotenv paths are printed absolute". A value a later dotenv file cannot override must be announced by name (never by value), and loaded paths render repository-relative when inside the checkout.
+- **S3** (`R3-101`): "`ensure_publishable` refuses a path only by inspecting the *resolved* path and its names… If any planned artifact is a symlink out of the checkout (e.g. a mounted artifact store), `Path.resolve()` walks outside `root`, `relative_to` raises and the path is treated as publishable and uploaded." A path that resolves outside the checkout root must be refused.
+- **S4** (`R3-102` and `R3-106`): "if `upload_file` fails on the third of five files, `push_plan` raises with the token still resolved and the first two files already published on the Hub… the push failure path is unproved" and "for a `--push` that partially fails it never prints what was uploaded before the exception, so the human sees a stack trace and cannot tell whether the Hub is in a half-published state without re-querying." A failed push must report exactly which repository paths were already uploaded, without any token.
+- **S5** (`R3-103`): "nothing asserts it is absent from the `RecordingApi` kwargs, so a future regression that forwards the token to `create_repo`/`upload_file`… would not be caught by this suite." A test must pin that the token never reaches any API call argument.
+
+## Tasks
+
+- [x] `T1` | Specs: `S1` | Route: inline | Commit: uncommitted — refuse a non-postgres DSN without echoing it (`test_resolve_dsn_refuses_a_non_postgres_url_without_echoing_it`).
+- [x] `T2` | Specs: `S2` | Route: inline | Commit: uncommitted — announce shadowed dotenv keys and render repo-relative paths (`shadowed` out-parameter, `environment_report_lines`, `_display_path`).
+- [x] `T3` | Specs: `S3` | Route: worker | Commit: uncommitted — refuse a path that resolves outside the checkout (`_refusal_reason` no longer returns `None` on `relative_to` failure).
+- [x] `T4` | Specs: `S4` | Route: worker | Commit: uncommitted — `PushFailed(RuntimeError)` with `uploaded`/`failed_path`; `push_plan` raises it `from` the provider error and `main` prints the accounting then exits 1.
+- [x] `T5` | Specs: `S5` | Route: worker | Commit: uncommitted — `ArgumentRecordingApi` test proves the token never reaches `create_repo`/`upload_file`, positional or keyword.
+
+## Log
+
+- **L1**: "vale, vamos a comenzar con P0 siguiendo numero de ID"
+- **L2**: the P0 set was ordered by ID: `R1-DSN-ECHO`, `R1-DOTENV-SILENT`/`R3-003`, `R3-101`, `R3-102`(+`R3-106`), `R3-103`. The two findings have no ID in the rejected risk payload; `R1-*` aliases come from the ODD log entry L13.
+- **L3**: evidence for S3-S5 is the rejected provider payload `.git/gentle-ai/rejected-results/review-7216efad36a561a3/review-reliability-1-5c63d959b821.json`; it is the only on-disk text for those IDs, so the numbering is the reviewer's but the payload was not admitted. `R3-101`'s reviewer text names `tests/test_publish_hf.py:184-192` as its proof reference.
+- **L4**: `R1-DSN-ECHO` RED also showed `dsn[:16]` splits a multibyte character, so the old message could print invalid text besides the secret fragment.
+- **L5**: T2 keeps `load_environment`'s return type and adds an optional `shadowed` out-parameter, because six existing tests assert on the returned path list.
+- **L6**: T3-T5 by `gentle-ai-worker`. RED/GREEN observed per task: T3 `1 failed, 1 skipped` (`DID NOT RAISE ValueError`) → `28 passed, 1 skipped`; T4 collection `ImportError: cannot import name 'PushFailed'` → `32 passed, 1 skipped`; T5 passed on first run because the token only ever reaches `default_api`, so sensitivity was proved by mutating a throwaway copy (`upload_file(..., token=resolved)`) which failed the pin. Final: `pytest` **192 passed, 1 skipped**, `ruff check .` clean, `ruff format --check .` 36 files.
+- **L7**: Residue recorded, not fixed: (a) `test_ensure_publishable_rejects_a_symlink_pointing_outside_the_checkout` **skips on Windows** (needs privilege) and asserts the same `relative_to` branch the `..` test now exercises, so the symlink form itself is unproven on this host; (b) a `create_repo` failure still surfaces as the raw provider traceback, with no accounting, because nothing has been uploaded yet; (c) `relative_to` is case-sensitive, so a root spelled with different case on a case-insensitive filesystem now fails closed.
+- **L8**: Docs updated for the changed behaviour (`README.md`: the refusal list now names the outside-root reason and the partial-push accounting; the RAG section states that an ignored dotenv value is announced by name and that loaded paths print checkout-relative).
+- **L9**: Independent verification (`gentle-ai-verify`, required because the assess escalation named Task Size item 2) returned **PASS on S1-S5**, proved the R3-101 case with a Windows **directory junction** (no privilege needed) where baseline published the outside file, and proved the token pin bites by mutating scratch copies that forward the token into `upload_file`/`create_repo`. It found one real defect outside my list: `push_plan` read `local_path.stat()` **after** a successful upload, so a file deleted mid-flight surfaced as `FileNotFoundError` with no accounting even though it had reached the Hub. Fixed test-first (`test_push_plan_records_the_size_it_uploaded_when_the_file_disappears`, RED with that exact `WinError 2`) by reading the size before the upload; suite **193 passed, 1 skipped**. Verifier advisories kept as deferred: a `create_repo` failure still shows a raw provider traceback (nothing uploaded yet), and outside-root `data/` paths now get the outside-root reason instead of being uploaded (intended fail-closed). Its proposed extra probes (a provider error that echoes the token, accounting on the last of five files, junction refusal, value-independent DSN message, malformed dotenv line) are **not yet in the suite** and are the first thing to add if this work unit grows.

@@ -9,6 +9,7 @@ import pytest
 from ml_movie_data.publish_hf import (
     DEFAULT_NAMESPACE,
     TOKEN_ENV_VAR,
+    PushFailed,
     build_plan,
     ensure_publishable,
     main,
@@ -78,6 +79,65 @@ class ExplodingApi:
 
     def upload_file(self, **_kwargs: object) -> None:
         raise AssertionError("the API must not be called")
+
+
+class FailingUploadApi:
+    """Fake ``HfApi`` that accepts ``succeeding`` uploads and then fails once."""
+
+    def __init__(self, succeeding: int) -> None:
+        self.succeeding = succeeding
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def create_repo(self, **kwargs: object) -> None:
+        self.calls.append(("create_repo", dict(kwargs)))
+
+    def upload_file(self, **kwargs: object) -> None:
+        uploaded_so_far = [name for name, _kwargs in self.calls if name == "upload_file"]
+        if len(uploaded_so_far) >= self.succeeding:
+            raise RuntimeError("the Hub rejected this file")
+        self.calls.append(("upload_file", dict(kwargs)))
+
+
+class VanishingFileApi:
+    """Fake ``HfApi`` that deletes the local file while the upload is running."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def create_repo(self, **kwargs: object) -> None:
+        self.calls.append(("create_repo", dict(kwargs)))
+
+    def upload_file(self, **kwargs: object) -> None:
+        Path(str(kwargs["path_or_fileobj"])).unlink()
+        self.calls.append(("upload_file", dict(kwargs)))
+
+
+def test_push_plan_records_the_size_it_uploaded_when_the_file_disappears(
+    tmp_path: Path,
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+    sizes = [upload.local_path.stat().st_size for upload in plan.uploads]
+
+    uploaded = push_plan(plan, token=TOKEN, api=VanishingFileApi())
+
+    assert [size for _path, size in uploaded] == sizes
+
+    def uploaded(self) -> list[str]:
+        return [str(call["path_in_repo"]) for name, call in self.calls if name == "upload_file"]
+
+
+class ArgumentRecordingApi:
+    """Fake ``HfApi`` that records every positional and keyword argument it receives."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[object, ...], dict[str, object]]] = []
+
+    def create_repo(self, *args: object, **kwargs: object) -> None:
+        self.calls.append(("create_repo", args, dict(kwargs)))
+
+    def upload_file(self, *args: object, **kwargs: object) -> None:
+        self.calls.append(("upload_file", args, dict(kwargs)))
 
 
 @pytest.fixture()
@@ -245,6 +305,37 @@ def test_ensure_publishable_rejects_the_wikipedia_growth_cache(tmp_path: Path) -
         ensure_publishable(cache, root=tmp_path)
 
 
+def test_ensure_publishable_rejects_a_path_that_resolves_outside_the_checkout(
+    tmp_path: Path,
+) -> None:
+    outside = tmp_path / "outside.parquet"
+    outside.write_bytes(b"x")
+    root = tmp_path / "repo"
+    (root / "artifacts").mkdir(parents=True)
+    escaping = root / "artifacts" / ".." / ".." / "outside.parquet"
+
+    with pytest.raises(ValueError, match="outside"):
+        ensure_publishable(escaping, root=root)
+
+
+def test_ensure_publishable_rejects_a_symlink_pointing_outside_the_checkout(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "repo"
+    (root / "artifacts").mkdir(parents=True)
+    secret = tmp_path / "store" / "credentials.json"
+    secret.parent.mkdir()
+    secret.write_text("{}\n", encoding="utf-8")
+    link = root / "artifacts" / "looks_inside.json"
+    try:
+        link.symlink_to(secret)
+    except (OSError, NotImplementedError):  # pragma: no cover - platform dependent
+        pytest.skip("this platform cannot create symlinks without extra privileges")
+
+    with pytest.raises(ValueError, match="outside"):
+        ensure_publishable(link, root=root)
+
+
 def test_ensure_publishable_accepts_a_normal_artifact(tmp_path: Path) -> None:
     artifact = tmp_path / "artifacts" / "catalog" / "master_catalog.parquet"
     artifact.parent.mkdir(parents=True)
@@ -340,6 +431,96 @@ def test_run_publish_push_uploads_the_planned_files(tmp_path: Path) -> None:
     assert [repo_path for repo_path, _size in result["uploaded"]] == [
         repo for _local, repo in RECOMMENDER_UPLOADS
     ]
+
+
+def test_push_plan_raises_no_failure_when_every_upload_succeeds(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+
+    uploaded = push_plan(plan, token=TOKEN, api=RecordingApi())
+
+    assert [repo_path for repo_path, _size in uploaded] == [
+        repo for _local, repo in DATASET_UPLOADS
+    ]
+
+
+def test_push_plan_reports_the_files_it_uploaded_before_the_failure(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+    api = FailingUploadApi(succeeding=2)
+
+    with pytest.raises(PushFailed) as excinfo:
+        push_plan(plan, token=TOKEN, api=api)
+
+    failure = excinfo.value
+    assert [repo_path for repo_path, _size in failure.uploaded] == [
+        repo for _local, repo in DATASET_UPLOADS[:2]
+    ]
+    assert [size for _repo, size in failure.uploaded] == [
+        (root / local).stat().st_size for local, _repo in DATASET_UPLOADS[:2]
+    ]
+    assert failure.failed_path == DATASET_UPLOADS[2][1]
+    message = str(failure)
+    assert "2 files uploaded before the failure" in message
+    assert DATASET_UPLOADS[2][1] in message
+    assert DATASET_UPLOADS[0][1] in message
+    assert TOKEN not in message
+    assert str(root) not in message
+    assert (root / DATASET_UPLOADS[0][0]).as_posix() not in message
+
+
+def test_push_plan_reports_an_empty_upload_list_when_the_first_file_fails(
+    tmp_path: Path,
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+
+    with pytest.raises(PushFailed) as excinfo:
+        push_plan(plan, token=TOKEN, api=FailingUploadApi(succeeding=0))
+
+    failure = excinfo.value
+    assert failure.uploaded == []
+    assert failure.failed_path == DATASET_UPLOADS[0][1]
+    assert "0 files uploaded before the failure" in str(failure)
+
+
+def test_main_reports_the_partial_upload_and_exits_non_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    monkeypatch.setenv(TOKEN_ENV_VAR, TOKEN)
+
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--push", "dataset"], api=FailingUploadApi(succeeding=2), root=root)
+
+    assert excinfo.value.code not in (0, None)
+    captured = capsys.readouterr()
+    assert DATASET_UPLOADS[0][1] in captured.out
+    assert DATASET_UPLOADS[1][1] in captured.out
+    assert DATASET_UPLOADS[2][1] in captured.out
+    assert "2 files uploaded before the failure" in captured.out
+    assert TOKEN not in captured.out
+    assert TOKEN not in captured.err
+    assert str(root) not in captured.out
+
+
+def test_push_plan_never_forwards_the_token_to_any_api_argument(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+    api = ArgumentRecordingApi()
+
+    push_plan(plan, token=TOKEN, api=api)
+
+    # Guard the whole call surface, not just the kwargs these two names use today:
+    # a regression that forwards the token anywhere below is caught here.
+    expected_calls = ["create_repo"] + ["upload_file"] * len(DATASET_UPLOADS)
+    assert [name for name, _args, _kwargs in api.calls] == expected_calls
+    for name, args, kwargs in api.calls:
+        for value in args:
+            assert TOKEN not in str(value), f"{name} received the token as a positional argument"
+        for key, value in kwargs.items():
+            assert TOKEN not in key, f"{name} received the token as a keyword name"
+            assert TOKEN not in str(value), f"{name} received the token in {key}"
 
 
 # --- rendering and CLI ----------------------------------------------------
