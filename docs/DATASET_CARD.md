@@ -68,9 +68,11 @@ ds[0]["title"], ds[0]["year"], ds[0]["plot_source"], ds[0]["plot_license"]
 # 2. Plain pandas over the Parquet file (no `datasets` needed)
 import pandas as pd
 
-df = pd.read_parquet("hf://datasets/FluxFae/ml-movie-catalog-2026/data/master_catalog_enriched.parquet")
-with_plots = df[df["has_plot_summary"]]            # 20,298 rows
-modern = df[(df["year"] >= 2013) & df["has_plot_summary"]]   # 2,884 rows
+df = pd.read_parquet(
+    "hf://datasets/FluxFae/ml-movie-catalog-2026/data/master_catalog_enriched.parquet"
+)
+with_plots = df[df["has_plot_summary"]]  # 20,298 rows
+modern = df[(df["year"] >= 2013) & df["has_plot_summary"]]  # 2,884 rows
 ```
 
 Two files are published and only the enriched one is a dataset config:
