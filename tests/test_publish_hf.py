@@ -101,6 +101,16 @@ def _make_root(tmp_path: Path, uploads: list[tuple[str, str]]) -> Path:
 # --- planning -------------------------------------------------------------
 
 
+def test_build_plan_defaults_to_the_namespace_the_card_cites(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+
+    plan = build_plan("dataset", root=root)
+
+    # The card tells readers to run load_dataset("FluxFae/ml-movie-catalog-2026"),
+    # so the default destination has to be that same owner.
+    assert plan.repo_id == "FluxFae/ml-movie-catalog-2026"
+
+
 def test_build_plan_for_dataset_lists_the_catalog_artifacts_and_data_card(
     tmp_path: Path,
 ) -> None:
@@ -109,7 +119,7 @@ def test_build_plan_for_dataset_lists_the_catalog_artifacts_and_data_card(
     plan = build_plan("dataset", root=root)
 
     assert plan.target == "dataset"
-    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/ml-movie-catalog"
+    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/ml-movie-catalog-2026"
     assert plan.repo_type == "dataset"
     assert [
         (upload.local_path.relative_to(root).as_posix(), upload.repo_path)
@@ -152,7 +162,7 @@ def test_build_plan_shares_the_repository_readme_across_targets(tmp_path: Path) 
 
     plan = build_plan("dataset", root=root, namespace="someone-else")
 
-    assert plan.repo_id == "someone-else/ml-movie-catalog"
+    assert plan.repo_id == "someone-else/ml-movie-catalog-2026"
     readme = [upload for upload in plan.uploads if upload.repo_path == "README.md"]
     assert [upload.local_path.name for upload in readme] == ["DATASET_CARD.md"]
 
@@ -260,7 +270,7 @@ def test_run_publish_dry_run_never_touches_the_api(tmp_path: Path) -> None:
 
     assert result["dry_run"] is True
     assert result["uploaded"] == []
-    assert result["plan"].repo_id == f"{DEFAULT_NAMESPACE}/ml-movie-catalog"
+    assert result["plan"].repo_id == f"{DEFAULT_NAMESPACE}/ml-movie-catalog-2026"
 
 
 def test_run_publish_dry_run_needs_no_token(tmp_path: Path, isolated_token: None) -> None:
@@ -356,7 +366,7 @@ def test_main_defaults_to_dry_run_and_uploads_nothing(
     main(["dataset"], api=ExplodingApi(), root=root)
 
     captured = capsys.readouterr()
-    assert f"{DEFAULT_NAMESPACE}/ml-movie-catalog" in captured.out
+    assert f"{DEFAULT_NAMESPACE}/ml-movie-catalog-2026" in captured.out
     assert "README.md" in captured.out
     assert TOKEN not in captured.out
 
