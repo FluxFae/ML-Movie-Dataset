@@ -107,7 +107,7 @@ Measured on 2026-12-09 (seed `20261204`, 200 queries + 200 documents): mean cosi
 
 ## Hugging Face Publishing
 
-`ml_movie_data.publish_hf` publishes the catalog, the sentiment ONNX model and the recommender artifacts to the Hub. It is **dry-run by default**: it prints the exact `local -> repo_path` plan, needs no token and performs no network call. Planning refuses to include a dotenv file, `.git`, `.venv`, `data/`, the Wikipedia growth cache, or any path that resolves outside the checkout (a symlinked artifact store included), and fails closed when a required artifact is missing. A `--push` that fails partway reports exactly which repository paths were already uploaded and exits non-zero, so the Hub state is never a guess; the token is never printed.
+`ml_movie_data.publish_hf` publishes the catalog, the sentiment ONNX model and the recommender artifacts to the Hub. It is **dry-run by default**: it prints the exact `local -> repo_path` plan, needs no token and performs no network call. Planning refuses to include a dotenv file, `.git`, `.venv`, `data/`, the Wikipedia growth cache, or any path that resolves outside the checkout (a symlinked artifact store included), and fails closed when a required artifact is missing. A `--push` that fails partway reports on **stderr**, as one `error: …` line, exactly which repository paths were already uploaded, and exits non-zero; a repository that cannot be created, a missing token and a refused plan take that same single-line boundary instead of a traceback, and the message never claims a partial publish when nothing reached the Hub. The Hub state is never a guess, and the token is never printed.
 
 ```bash
 uv sync --extra dev --extra publish

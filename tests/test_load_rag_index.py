@@ -222,18 +222,32 @@ def test_load_environment_reports_a_value_a_later_file_cannot_override(
     assert [(key, path.name) for key, path in shadowed] == [("DATABASE_URL", ENV_PLAIN)]
 
 
-def test_environment_report_lines_warn_about_an_ignored_variable_without_its_value() -> None:
-    loaded = [Path(ENV_LOCAL)]
-    shadowed = [("DATABASE_URL", Path(ENV_PLAIN))]
+def test_environment_report_lines_warn_about_an_ignored_variable_without_its_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fixture lives in a nested directory under a patched REPO_ROOT, so the
+    # rendered line can only match when the path is shortened: a bare constant
+    # (or dropping _display_path) would print the directory prefix or the whole
+    # absolute path instead of "nested/local/.env".
+    monkeypatch.setattr(loader, "REPO_ROOT", tmp_path)
+    nested = tmp_path / "nested" / "local"
+    nested.mkdir(parents=True)
+    loaded_path = nested / ENV_LOCAL
+    ignored_path = nested / ENV_PLAIN
+    for path in (loaded_path, ignored_path):
+        path.write_text("", encoding="utf-8")
 
-    lines = environment_report_lines(loaded, shadowed)
+    lines = environment_report_lines([loaded_path], [("DATABASE_URL", ignored_path)])
 
-    assert lines[0] == (f"Loaded environment from: {ENV_LOCAL}", False)
+    assert lines[0] == (f"Loaded environment from: nested/local/{ENV_LOCAL}", False)
     assert lines[1] == (
-        f"warning: DATABASE_URL from {ENV_PLAIN} was ignored because the "
+        f"warning: DATABASE_URL from nested/local/{ENV_PLAIN} was ignored because the "
         "environment already sets it",
         True,
     )
+    for message, _stderr in lines:
+        assert str(nested) not in message
+        assert str(ignored_path) not in message
     assert not any("postgresql://" in message for message, _stderr in lines)
 
 

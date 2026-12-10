@@ -115,16 +115,73 @@ class VanishingFileApi:
         self.calls.append(("upload_file", dict(kwargs)))
 
 
+class VanishingAheadApi:
+    """Fake ``HfApi`` that deletes a later planned file while an upload is running."""
+
+    def __init__(self, vanishing_local_path: Path) -> None:
+        self.vanishing_local_path = vanishing_local_path
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def create_repo(self, **kwargs: object) -> None:
+        self.calls.append(("create_repo", dict(kwargs)))
+
+    def upload_file(self, **kwargs: object) -> None:
+        self.vanishing_local_path.unlink()
+        self.calls.append(("upload_file", dict(kwargs)))
+
+
+class FailingCreateRepoApi:
+    """Fake ``HfApi`` that cannot create the repository, so nothing is uploaded."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def create_repo(self, **kwargs: object) -> None:
+        self.calls.append(("create_repo", dict(kwargs)))
+        raise RuntimeError("the Hub refused the repository creation")
+
+    def upload_file(self, **_kwargs: object) -> None:  # pragma: no cover - never reached
+        raise AssertionError("nothing may be uploaded when the repository is missing")
+
+
 def test_push_plan_records_the_size_it_uploaded_when_the_file_disappears(
     tmp_path: Path,
 ) -> None:
     root = _make_root(tmp_path, DATASET_UPLOADS)
     plan = build_plan("dataset", root=root)
-    sizes = [upload.local_path.stat().st_size for upload in plan.uploads]
+    expected = [(upload.repo_path, upload.local_path.stat().st_size) for upload in plan.uploads]
 
     uploaded = push_plan(plan, token=TOKEN, api=VanishingFileApi())
 
-    assert [size for _path, size in uploaded] == sizes
+    # The size is read before the upload and stays next to the repository path it
+    # belongs to, so a re-ordered stat() or a wrong repo path fails this pin.
+    assert uploaded == expected
+    assert [repo_path for repo_path, _size in uploaded] == [
+        repo for _local, repo in DATASET_UPLOADS
+    ]
+
+
+def test_push_plan_names_the_file_that_vanished_mid_plan_and_the_earlier_successes(
+    tmp_path: Path,
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+    first, vanished = plan.uploads[0], plan.uploads[1]
+    first_size = first.local_path.stat().st_size
+
+    with pytest.raises(PushFailed) as excinfo:
+        push_plan(plan, token=TOKEN, api=VanishingAheadApi(vanished.local_path))
+
+    failure = excinfo.value
+    assert failure.uploaded == [(first.repo_path, first_size)]
+    assert failure.failed_path == vanished.repo_path
+    message = str(failure)
+    assert "1 file uploaded before the failure" in message
+    assert vanished.repo_path in message
+    assert first.repo_path in message
+    assert TOKEN not in message
+    assert str(root) not in message
+    assert isinstance(failure.__cause__, FileNotFoundError)
 
 
 class ArgumentRecordingApi:
@@ -484,6 +541,73 @@ def test_push_plan_reports_an_empty_upload_list_when_the_first_file_fails(
     assert "0 files uploaded before the failure" in str(failure)
 
 
+def test_push_plan_reports_a_create_repo_failure_with_no_uploads(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+    api = FailingCreateRepoApi()
+
+    with pytest.raises(PushFailed) as excinfo:
+        push_plan(plan, token=TOKEN, api=api)
+
+    failure = excinfo.value
+    assert failure.uploaded == []
+    assert failure.failed_path == plan.repo_id
+    assert [name for name, _kwargs in api.calls] == ["create_repo"]
+    message = str(failure)
+    assert plan.repo_id in message
+    assert "0 files uploaded before the failure" in message
+    # Nothing reached the Hub, so the message must not claim a partial publish.
+    assert "partially published" not in message
+    assert "the Hub is unchanged" in message
+    assert TOKEN not in message
+    assert str(root) not in message
+    assert isinstance(failure.__cause__, RuntimeError)
+
+
+def test_main_reports_a_create_repo_failure_as_one_error_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    monkeypatch.setenv(TOKEN_ENV_VAR, TOKEN)
+
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--push", "dataset"], api=FailingCreateRepoApi(), root=root)
+
+    assert excinfo.value.code not in (0, None)
+    captured = capsys.readouterr()
+    assert captured.err.count("\n") == 1
+    assert captured.err.startswith("error: ")
+    assert f"{DEFAULT_NAMESPACE}/ml-movie-catalog-2026" in captured.err
+    assert "the Hub is unchanged" in captured.err
+    assert "partially published" not in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert TOKEN not in captured.out
+    assert TOKEN not in captured.err
+
+
+def test_main_reports_a_file_that_vanished_mid_push_on_stderr(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    monkeypatch.setenv(TOKEN_ENV_VAR, TOKEN)
+    vanished_local = root / DATASET_UPLOADS[1][0]
+
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--push", "dataset"], api=VanishingAheadApi(vanished_local), root=root)
+
+    assert excinfo.value.code not in (0, None)
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error: ")
+    assert "1 file uploaded before the failure" in captured.err
+    assert DATASET_UPLOADS[0][1] in captured.err
+    assert DATASET_UPLOADS[1][1] in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert TOKEN not in captured.out
+    assert TOKEN not in captured.err
+
+
 def test_main_reports_the_partial_upload_and_exits_non_zero(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -495,13 +619,19 @@ def test_main_reports_the_partial_upload_and_exits_non_zero(
 
     assert excinfo.value.code not in (0, None)
     captured = capsys.readouterr()
-    assert DATASET_UPLOADS[0][1] in captured.out
-    assert DATASET_UPLOADS[1][1] in captured.out
-    assert DATASET_UPLOADS[2][1] in captured.out
-    assert "2 files uploaded before the failure" in captured.out
+    # The accounting goes to stderr, so an operator capturing only stderr still
+    # learns whether the Hub is half-published; stdout claims no success.
+    assert captured.err.startswith("error: ")
+    assert DATASET_UPLOADS[0][1] in captured.err
+    assert DATASET_UPLOADS[1][1] in captured.err
+    assert DATASET_UPLOADS[2][1] in captured.err
+    assert "2 files uploaded before the failure" in captured.err
+    assert "partially published" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
     assert TOKEN not in captured.out
     assert TOKEN not in captured.err
-    assert str(root) not in captured.out
+    assert str(root) not in captured.err
 
 
 def test_push_plan_never_forwards_the_token_to_any_api_argument(tmp_path: Path) -> None:
@@ -581,16 +711,42 @@ def test_main_push_reports_the_upload_without_echoing_the_token(
     assert TOKEN not in captured.err
 
 
-def test_main_push_without_a_token_fails_closed_and_never_leaks_one(
+def test_main_push_without_a_token_reports_one_error_line_and_exits_non_zero(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], isolated_token: None
 ) -> None:
     root = _make_root(tmp_path, DATASET_UPLOADS)
     api = RecordingApi()
 
-    with pytest.raises(ValueError, match=TOKEN_ENV_VAR):
+    with pytest.raises(SystemExit) as excinfo:
         main(["--push", "dataset"], api=api, root=root)
 
+    assert excinfo.value.code not in (0, None)
     captured = capsys.readouterr()
+    assert api.calls == []
+    assert captured.err.count("\n") == 1
+    assert captured.err.startswith("error: ")
+    assert TOKEN_ENV_VAR in captured.err
+    assert "Traceback" not in captured.err
+    assert TOKEN not in captured.out
+    assert TOKEN not in captured.err
+
+
+def test_main_reports_a_refused_plan_as_one_error_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _make_root(tmp_path, SENTIMENT_UPLOADS)
+    (root / SENTIMENT_UPLOADS[0][0]).unlink()
+    monkeypatch.setenv(TOKEN_ENV_VAR, TOKEN)
+    api = RecordingApi()
+
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--push", "sentiment"], api=api, root=root)
+
+    assert excinfo.value.code not in (0, None)
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error: ")
+    assert "model_int8.onnx" in captured.err
+    assert "Traceback" not in captured.err
     assert api.calls == []
     assert TOKEN not in captured.out
     assert TOKEN not in captured.err
