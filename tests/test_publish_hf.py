@@ -97,6 +97,9 @@ class FailingUploadApi:
             raise RuntimeError("the Hub rejected this file")
         self.calls.append(("upload_file", dict(kwargs)))
 
+    def uploaded(self) -> list[str]:
+        return [str(call["path_in_repo"]) for name, call in self.calls if name == "upload_file"]
+
 
 class VanishingFileApi:
     """Fake ``HfApi`` that deletes the local file while the upload is running."""
@@ -122,9 +125,6 @@ def test_push_plan_records_the_size_it_uploaded_when_the_file_disappears(
     uploaded = push_plan(plan, token=TOKEN, api=VanishingFileApi())
 
     assert [size for _path, size in uploaded] == sizes
-
-    def uploaded(self) -> list[str]:
-        return [str(call["path_in_repo"]) for name, call in self.calls if name == "upload_file"]
 
 
 class ArgumentRecordingApi:
