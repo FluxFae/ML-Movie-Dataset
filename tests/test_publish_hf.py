@@ -43,8 +43,7 @@ RECOMMENDER_UPLOADS = [
         "artifacts/recommender/movie_item_recommendations.parquet",
         "data/movie_item_recommendations.parquet",
     ),
-    ("artifacts/recommender/recommender_metrics.json", "data/recommender_metrics.json"),
-    ("docs/MODEL_CARD_RECOMMENDER.md", "README.md"),
+    ("docs/DATASET_CARD_RECOMMENDER.md", "README.md"),
 ]
 
 
@@ -266,8 +265,8 @@ def test_build_plan_for_recommender_lists_vectors_recommendations_and_model_card
 
     plan = build_plan("recommender", root=root)
 
-    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/movie-recommender"
-    assert plan.repo_type == "model"
+    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/ml-movie-recommender-2026"
+    assert plan.repo_type == "dataset"
     assert [
         (upload.local_path.relative_to(root).as_posix(), upload.repo_path)
         for upload in plan.uploads
@@ -304,7 +303,7 @@ def test_build_plan_names_every_missing_artifact_not_just_the_first(tmp_path: Pa
     message = str(excinfo.value)
     assert "movie_latent_vectors.parquet" in message
     assert "movie_item_recommendations.parquet" in message
-    assert "MODEL_CARD_RECOMMENDER.md" in message
+    assert "DATASET_CARD_RECOMMENDER.md" in message
 
 
 # --- refused paths --------------------------------------------------------
@@ -690,7 +689,7 @@ def test_main_dry_run_flag_prints_the_plan_without_a_token(
     main(["--dry-run", "recommender"], api=ExplodingApi(), root=root)
 
     captured = capsys.readouterr()
-    assert f"{DEFAULT_NAMESPACE}/movie-recommender" in captured.out
+    assert f"{DEFAULT_NAMESPACE}/ml-movie-recommender-2026" in captured.out
     assert "data/movie_latent_vectors.parquet" in captured.out
     assert captured.err == ""
 
@@ -760,3 +759,17 @@ def test_build_plan_for_sentiment_never_ships_a_metrics_file(tmp_path: Path) -> 
 
     json_paths = sorted(u.repo_path for u in plan.uploads if u.repo_path.endswith(".json"))
     assert json_paths == ["config.json", "tokenizer.json", "tokenizer_config.json"]
+
+
+def test_build_plan_for_recommender_never_ships_a_metrics_file(tmp_path: Path) -> None:
+    """The gate figures stay internal, so the public repo has no metrics surface at all."""
+    root = _make_root(tmp_path, RECOMMENDER_UPLOADS)
+
+    plan = build_plan("recommender", root=root)
+
+    published = sorted(u.repo_path for u in plan.uploads)
+    assert published == [
+        "README.md",
+        "data/movie_item_recommendations.parquet",
+        "data/movie_latent_vectors.parquet",
+    ]

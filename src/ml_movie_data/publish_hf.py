@@ -77,8 +77,8 @@ TARGETS: dict[str, Target] = {
         ),
     ),
     "recommender": Target(
-        repo_type="model",
-        repo_name="movie-recommender",
+        repo_type="dataset",
+        repo_name="ml-movie-recommender-2026",
         files=(
             (
                 "artifacts/recommender/movie_latent_vectors.parquet",
@@ -88,8 +88,7 @@ TARGETS: dict[str, Target] = {
                 "artifacts/recommender/movie_item_recommendations.parquet",
                 "data/movie_item_recommendations.parquet",
             ),
-            ("artifacts/recommender/recommender_metrics.json", "data/recommender_metrics.json"),
-            ("docs/MODEL_CARD_RECOMMENDER.md", "README.md"),
+            ("docs/DATASET_CARD_RECOMMENDER.md", "README.md"),
         ),
     ),
 }

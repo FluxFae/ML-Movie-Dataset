@@ -36,7 +36,7 @@ See [docs/DATASET_CARD.md](DATASET_CARD.md) for the full Hugging Face Data Card,
 
 ## Recommender Pipeline & Neon Exports
 
-Train and evaluate the temporal-split PureSVD Collaborative Filtering model against the Popularity Baseline (`Precision@K`, `Recall@K`, `NDCG@K`, `TP/FP/FN` for `K=3,5,10,20`), enforce anti-leakage and baseline-beat gates, and export Neon-ready tables (see [neon_schema.sql](../src/ml_movie_data/recommender/neon_schema.sql)). The measured results, gates, limitations and the cold-start story are documented in the [recommender Model Card](MODEL_CARD_RECOMMENDER.md).
+Train and evaluate the temporal-split PureSVD Collaborative Filtering model against the Popularity Baseline (`Precision@K`, `Recall@K`, `NDCG@K`, `TP/FP/FN` for `K=3,5,10,20`), enforce anti-leakage and baseline-beat gates, and export Neon-ready tables (see [neon_schema.sql](../src/ml_movie_data/recommender/neon_schema.sql)). The measured results, gates, limitations and the cold-start story are documented in the [recommender dataset card](DATASET_CARD_RECOMMENDER.md).
 
 ```bash
 uv sync --extra dev --extra recommender
@@ -122,7 +122,7 @@ $env:HF_TOKEN = "hf_..."
 .venv/Scripts/python.exe -m ml_movie_data.publish_hf dataset --push
 ```
 
-Each target ships its card as the repository README (`docs/DATASET_CARD.md`, `docs/MODEL_CARD.md`, `docs/MODEL_CARD_RECOMMENDER.md`). The namespace defaults to `FluxFae` (the owner the cards cite) and is overridden with `--namespace` or `HF_NAMESPACE`.
+Each target ships its card as the repository README (`docs/DATASET_CARD.md`, `docs/MODEL_CARD.md`, `docs/DATASET_CARD_RECOMMENDER.md`). The namespace defaults to `FluxFae` (the owner the cards cite) and is overridden with `--namespace` or `HF_NAMESPACE`.
 
 ## Continuous integration
 

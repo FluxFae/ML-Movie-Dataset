@@ -31,7 +31,7 @@ presentation.
 | **ML Movie Catalog** | 85,600 movies joined across MovieLens, CMU Movie Summary Corpus and Wikipedia, with per-row licence provenance | [Hugging Face dataset](https://huggingface.co/datasets/FluxFae/ml-movie-catalog-2026) | Published, `1.0.0` |
 | **Plot RAG** | 19,209 embedded plot chunks over the 5,000 most-rated films, served from pgvector | Neon Postgres, alias `mmd-prod` | Live |
 | **Sentiment** | Binary review classifier exported to ONNX INT8 | [Hugging Face model](https://huggingface.co/FluxFae/movie-review-sentiment-onnx-int8) | Published |
-| **Recommender** | PureSVD latent factors with a temporal per-user holdout, exported for serving | Neon Postgres | Trained |
+| **Recommender** | PureSVD latent factors with a temporal per-user holdout, exported for serving | [Hugging Face dataset](https://huggingface.co/datasets/FluxFae/ml-movie-recommender-2026) | Published |
 
 ## The dataset
 
@@ -95,7 +95,13 @@ with it.
 - **NDCG@10 0.127254 vs 0.069434** for popularity (**+83.27%**); **Precision@10 0.09195 vs 0.05113**
   (**+79.84%**).
 - Exported as Neon-ready item vectors and similarity tables.
-- Model card: [docs/MODEL_CARD_RECOMMENDER.md](docs/MODEL_CARD_RECOMMENDER.md).
+- **Published on the Hugging Face Hub**:
+  [`FluxFae/ml-movie-recommender-2026`](https://huggingface.co/datasets/FluxFae/ml-movie-recommender-2026)
+  — CC-BY-NC-4.0, two Parquet tables: 8,971 items × 64 latent factors and 179,420 precomputed
+  item-to-item neighbours. Both are browsable in the dataset viewer and loadable with
+  `load_dataset`.
+- Dataset card: [docs/DATASET_CARD_RECOMMENDER.md](docs/DATASET_CARD_RECOMMENDER.md). The same text is
+  published as the README of the Hub repo, so the two stay in sync.
 
 ## The application
 
