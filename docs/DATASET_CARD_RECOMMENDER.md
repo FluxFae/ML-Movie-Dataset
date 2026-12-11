@@ -303,8 +303,8 @@ ahead at K=3, 5, and 20 as well, but that is reported evidence, not a gated asse
 ## Provenance, licensing and attribution
 
 - **Licence of this artifact: CC-BY-NC-4.0.** It covers the two exported Parquet tables, this
-  model card, and the pipeline output that produced them. Use them, share them, adapt them, with
-  attribution — but not commercially, because that is the boundary the source data already
+  dataset card, and the pipeline output that produced them. Use them, share them, adapt them,
+  with attribution — but not commercially, because that is the boundary the source data already
   carries.
 - **Training data: MovieLens `ml-latest`** (F. Maxwell Harper and Joseph A. Konstan, *The
   MovieLens Datasets: History and Context*, ACM TiiS 5(4), 2015), distributed by GroupLens
