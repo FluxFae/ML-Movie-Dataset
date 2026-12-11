@@ -426,3 +426,76 @@ def test_write_export_config_publishes_the_label_map_the_onnx_actually_emits(
     # What a consumer actually gets: ``num_labels`` is derived from ``id2label`` at load
     # time, so it is asserted through the loader instead of as a key in the file.
     assert AutoConfig.from_pretrained(str(tmp_path)).num_labels == 2
+
+
+def test_export_writes_the_config_the_publish_plan_requires(tmp_path: Path) -> None:
+    """The publish plan demands config.json, so the export path has to produce it.
+
+    A full fine-tune is minutes of GPU time, which is why the label map was only ever
+    tested through ``write_export_config`` in isolation. That left the coupling between
+    the export and the published artifact unproved: removing the call would keep every
+    test green and only break at publish time. A tiny model closes that gap for seconds.
+    """
+    from tokenizers import Tokenizer as RawTokenizer
+    from tokenizers.models import WordLevel
+    from transformers import (
+        PreTrainedTokenizerFast,
+        RobertaConfig,
+        RobertaForSequenceClassification,
+    )
+
+    from ml_movie_data.sentiment.train_sentiment import export_to_onnx_int8
+
+    vocab = {
+        "[PAD]": 0,
+        "[UNK]": 1,
+        "[CLS]": 2,
+        "[SEP]": 3,
+        "this": 4,
+        "movie": 5,
+        "was": 6,
+        "wonderfully": 7,
+        "paced": 8,
+        "and": 9,
+        "deeply": 10,
+        "engaging": 11,
+        ".": 12,
+    }
+    tokenizer = PreTrainedTokenizerFast(
+        tokenizer_object=RawTokenizer(WordLevel(vocab, unk_token="[UNK]")),
+        pad_token="[PAD]",
+        unk_token="[UNK]",
+        cls_token="[CLS]",
+        sep_token="[SEP]",
+    )
+    config = RobertaConfig(
+        vocab_size=len(vocab),
+        hidden_size=16,
+        num_hidden_layers=1,
+        num_attention_heads=2,
+        intermediate_size=32,
+        max_position_embeddings=64,
+        num_labels=2,
+    )
+
+    model = RobertaForSequenceClassification(config)
+    export_to_onnx_int8(model, tokenizer, tmp_path, max_length=16)
+
+    onnx_dir = tmp_path / "onnx_int8"
+    assert (onnx_dir / "model_int8.onnx").is_file()
+    assert (onnx_dir / "tokenizer.json").is_file()
+    assert (onnx_dir / "tokenizer_config.json").is_file()
+    # The fp32 intermediate is measured and then removed; shipping it would double the artifact.
+    assert not (onnx_dir / "model_fp32.onnx").exists()
+
+    written = json.loads((onnx_dir / "config.json").read_text(encoding="utf-8"))
+    assert written["id2label"] == {"0": "NEGATIVE", "1": "POSITIVE"}
+    assert written["label2id"] == {"NEGATIVE": 0, "POSITIVE": 1}
+    assert written["architectures"] == ["RobertaForSequenceClassification"]
+
+    # What matters is what a consumer reads back, not which keys survived the diff that
+    # ``save_pretrained`` writes: ``num_labels`` equals RobertaConfig's default, so it is
+    # omitted from the file and derived from ``id2label`` on load.
+    reloaded = RobertaConfig.from_pretrained(str(onnx_dir))
+    assert reloaded.num_labels == 2
+    assert reloaded.id2label == {0: "NEGATIVE", 1: "POSITIVE"}
