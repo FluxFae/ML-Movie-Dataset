@@ -3,10 +3,11 @@
 An open, reproducible movie corpus — **85,600 titles** with licensed plot summaries — plus the models and
 the vector index behind a plot-aware movie application.
 
-This repository produces three things and publishes them: a **dataset** anyone can download, a
-**pgvector plot index** that answers questions about endings and twists, and two **trained models**
-(review sentiment and item recommendation). Everything is built by one reproducible pipeline, and no
-TMDB content ever reaches training: TMDB is used only as a join key for presentation.
+This repository produces three things: a **dataset** anyone can download, a **pgvector plot index**
+that answers questions about endings and twists, and two **trained models** (review sentiment, published
+to the Hugging Face Hub, and item recommendation, exported for serving). Everything is built by one
+reproducible pipeline, and no TMDB content ever reaches training: TMDB is used only as a join key for
+presentation.
 
 ---
 
@@ -29,12 +30,12 @@ TMDB content ever reaches training: TMDB is used only as a join key for presenta
 |---|---|---|---|
 | **ML Movie Catalog** | 85,600 movies joined across MovieLens, CMU Movie Summary Corpus and Wikipedia, with per-row licence provenance | [Hugging Face dataset](https://huggingface.co/datasets/FluxFae/ml-movie-catalog-2026) | Published, `1.0.0` |
 | **Plot RAG** | 19,209 embedded plot chunks over the 5,000 most-rated films, served from pgvector | Neon Postgres, alias `mmd-prod` | Live |
-| **Sentiment** | Binary review classifier exported to ONNX INT8 | `spaces/sentiment` | Trained, upload pending |
-| **Recommender** | PureSVD latent factors with a temporal per-user holdout, exported for serving | Neon Postgres | Trained |
+| **Sentiment** | Binary review classifier exported to ONNX INT8 | [Hugging Face model](https://huggingface.co/FluxFae/movie-review-sentiment-onnx-int8) | Published |
+| **Recommender** | PureSVD latent factors with a temporal per-user holdout, exported for serving | [Hugging Face dataset](https://huggingface.co/datasets/FluxFae/ml-movie-recommender-2026) | Published |
 
 ## The dataset
 
-The catalog is the part you can use today without running anything.
+The catalog is the largest thing you can use today without running anything.
 
 - **85,600 movies**, one row per title, joined on canonical `tmdb_id` / `movielens_id` / `imdb_id`.
 - **20,298 plot summaries**: 17,473 from the *CMU Movie Summary Corpus* (`CC-BY-SA-3.0`, mostly pre-2013) and
@@ -76,8 +77,14 @@ A binary classifier for user critiques, trained on `aclImdb` and shipped as ONNX
 without a GPU.
 
 - Macro **F1 0.9276** on the 25,000-review test split, against a TF-IDF baseline at **0.9039**.
-- Exported with its tokenizer; served by the application to label a review before it is saved.
-- Model card: [docs/MODEL_CARD.md](docs/MODEL_CARD.md). **Not yet uploaded to the Hub.**
+- Exported with its tokenizer and a `config.json` carrying the `id2label` map, so `transformers` +
+  `onnxruntime` load it without guessing which logit is which.
+- **Published on the Hugging Face Hub**:
+  [`FluxFae/movie-review-sentiment-onnx-int8`](https://huggingface.co/FluxFae/movie-review-sentiment-onnx-int8)
+  — MIT, 190 MB INT8, CPU only. Download it and run it with `onnxruntime`, or read the card there.
+- Model card: [docs/MODEL_CARD.md](docs/MODEL_CARD.md). The same text is published as the README of the
+  Hub repo, so the two stay in sync.
+- The Docker image the application serves it from lives in [`spaces/sentiment`](spaces/sentiment).
 
 ## Recommender
 
@@ -88,7 +95,13 @@ with it.
 - **NDCG@10 0.127254 vs 0.069434** for popularity (**+83.27%**); **Precision@10 0.09195 vs 0.05113**
   (**+79.84%**).
 - Exported as Neon-ready item vectors and similarity tables.
-- Model card: [docs/MODEL_CARD_RECOMMENDER.md](docs/MODEL_CARD_RECOMMENDER.md).
+- **Published on the Hugging Face Hub**:
+  [`FluxFae/ml-movie-recommender-2026`](https://huggingface.co/datasets/FluxFae/ml-movie-recommender-2026)
+  — CC-BY-NC-4.0, two Parquet tables: 8,971 items × 64 latent factors and 179,420 precomputed
+  item-to-item neighbours. Both are browsable in the dataset viewer and loadable with
+  `load_dataset`.
+- Dataset card: [docs/DATASET_CARD_RECOMMENDER.md](docs/DATASET_CARD_RECOMMENDER.md). The same text is
+  published as the README of the Hub repo, so the two stay in sync.
 
 ## The application
 
@@ -116,3 +129,19 @@ Plot summaries are `CC-BY-SA-3.0` (CMU) and `CC-BY-SA-4.0` (Wikipedia); the publ
 If you reuse the plot text, keep `plot_license`, `wikipedia_url`, `wikipedia_page_id`,
 `wikipedia_rev_id` and `plot_retrieved_at` with it: those columns are the attribution the licence requires.
 Citation details are in the [dataset card](docs/DATASET_CARD.md).
+
+The published sentiment model is **MIT**; the dataset is **CC-BY-SA-4.0**. They are separate artifacts with
+separate terms — the model licence does not extend to the catalog, and the catalog licence does not cover the
+model weights.
+
+## Built with
+
+This repository was built together with **[Gentle Shell](https://github.com/Gentleman-Programming/gentle-shell)**,
+an agent harness for disciplined, reviewable engineering work. What it changed is how the work was done, not
+what the models are: every feature started from a written specification, landed as small reviewable work
+units, and had to pass independent verification before anything was called complete. Every number in the
+cards comes from a run the pipeline actually executed — the harness is the reason nothing was reported as
+finished before it ran.
+
+If you are building MLOps work of your own and want that same discipline around an agent, the harness is
+worth a look.

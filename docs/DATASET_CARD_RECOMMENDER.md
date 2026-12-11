@@ -1,15 +1,58 @@
-# Model Card — MovieLens Recommender (PureSVD Collaborative Filtering → Neon-ready exports)
+---
+license: cc-by-nc-4.0
+pretty_name: MovieLens Recommender — PureSVD Latent Factors and Item Neighbours
+tags:
+  - recommender-system
+  - collaborative-filtering
+  - matrix-factorization
+  - puresvd
+  - implicit-feedback
+  - movie-recommendation
+  - movielens
+  - parquet
+configs:
+  - config_name: latent_vectors
+    data_files:
+      - split: train
+        path: data/movie_latent_vectors.parquet
+  - config_name: item_recommendations
+    data_files:
+      - split: train
+        path: data/movie_item_recommendations.parquet
+---
 
-Item-to-item movie recommendation for the portfolio web app: a temporal per-user holdout, a
-popularity baseline that must be beaten, and PureSVD latent item vectors exported for a
-0-user serving path. Quality gates are ISTQB CT-AI v2 leakage and baseline checks, not just
-ranking numbers.
+# Dataset Card — MovieLens Recommender (PureSVD latent factors, 64 dimensions)
 
-- **Model artifacts**: `artifacts/recommender/movie_latent_vectors.parquet` and `artifacts/recommender/movie_item_recommendations.parquet` (not tracked in git; rebuilt by the pipeline)
+Two tables exported from a PureSVD collaborative-filtering model trained on MovieLens: the
+64-dimensional latent factor of each item, and the 20 nearest neighbours precomputed for every
+item. No ratings matrix and no user vector is needed at query time, and the export carries no
+user identifiers.
+
+The model behind them was trained with a temporal per-user holdout and scored against a
+popularity baseline it had to beat; every figure below is measured on that holdout.
+
+- **Configs**: `latent_vectors` (8,971 items × 64 latent factors) and `item_recommendations`
+  (179,420 precomputed neighbours)
+- **Licence**: CC-BY-NC-4.0 — see [Provenance, licensing and attribution](#provenance-licensing-and-attribution)
 - **Pipeline**: `src/ml_movie_data/recommender/train_recommender.py`
-- **Neon schema**: `src/ml_movie_data/recommender/neon_schema.sql` (DDL only, no loader in this repository)
-- **Metrics source**: `artifacts/recommender/recommender_metrics.json` (regenerated per run)
-- **Provenance**: every number in this card comes from that JSON or from the T4 run log (`L7`) of `odd/tasks/ml-movie-data-platform.md`. Nothing is estimated. Where the two sources differ in scope or framing, the JSON governs and the difference is stated where it matters.
+- **Every figure below** comes from that pipeline's metrics output
+  (`recommender_metrics.json`, inside the source repository). Nothing is estimated.
+
+## Loading
+
+```python
+from datasets import load_dataset
+
+vectors = load_dataset("FluxFae/ml-movie-recommender-2026", "latent_vectors", split="train")
+neighbours = load_dataset(
+    "FluxFae/ml-movie-recommender-2026", "item_recommendations", split="train"
+)
+
+vectors[0]["latent_vector"][:5]  # 64 floats, L2-normalised
+```
+
+Both files are plain Parquet, so `pyarrow` or `pandas` read them directly with no other
+dependency and no build step.
 
 ## Model details
 
@@ -40,10 +83,11 @@ metric below is measured on those items only.
 - **Licence**: MovieLens is distributed by GroupLens Research for non-commercial research and
   education use under the MovieLens usage licence. This repository does not redistribute the
   ratings, and the derived artifacts contain no user identifier — `userId` exists only inside
-  the training process. See `docs/DATASET_CARD.md` for the catalog layer and its CC-BY-SA
-  plot licences.
-- **TMDB boundary**: TMDB contributes only the `tmdb_id` join key (Spec `S1`). No TMDB text,
-  imagery, or metadata is used as a feature, and no TMDB call happens anywhere in this pipeline.
+  the training process. The catalog layer these exports join to is published separately as
+  `FluxFae/ml-movie-catalog-2026` (CC-BY-SA-4.0).
+- **TMDB boundary**: TMDB contributes only the `tmdb_id` join key, which comes from the
+  MovieLens `links` file. No TMDB text, imagery, or metadata is used as a feature, and no TMDB
+  call happens anywhere in this pipeline.
 
 ### Why a temporal per-user split
 
@@ -112,49 +156,67 @@ it is not merely re-ranking the same head.
 | 10 | +79.84% | +84.46% | +83.27% |
 | 20 | +73.31% | +80.8% | +81.49% |
 
-## Export artifacts and the serving path
+## Artifacts and reference schema
 
 | Artifact | Rows | Columns |
 | --- | --- | --- |
-| `movie_latent_vectors.parquet` | 8,971 | `tmdb_id`, `movielens_id`, `train_positive_count`, `latent_vector` (64 floats) |
-| `movie_item_recommendations.parquet` | 179,420 | `source_tmdb_id`, `recommended_tmdb_id`, `rank`, `similarity_score` |
+| `data/movie_latent_vectors.parquet` | 8,971 | `tmdb_id`, `movielens_id`, `train_positive_count`, `latent_vector` (64 floats) |
+| `data/movie_item_recommendations.parquet` | 179,420 | `source_tmdb_id`, `recommended_tmdb_id`, `rank`, `similarity_score` |
 
 179,420 rows over 8,971 source items is 20 item-to-item neighbours per item, written by the
 pipeline's `--top-k-export 20` default. Similarity is cosine between L2-normalised vectors in
 the 64-dimensional latent space, so the score is bounded and comparable across source items.
 
-The Neon side is defined by `src/ml_movie_data/recommender/neon_schema.sql`:
+Two serving paths are equivalent, and the export supports both:
 
-| Table | Purpose | Columns |
-| --- | --- | --- |
-| `movie_latent_vectors` | pgvector store, HNSW cosine index | `tmdb_id` (PK), `movielens_id` (unique), `train_positive_count`, `embedding VECTOR(64)`, `updated_at` |
-| `movie_item_recommendations` | Precomputed 0-user item pages | `source_tmdb_id`, `recommended_tmdb_id`, `rank`, `similarity_score`, `model_version`, PK `(source_tmdb_id, rank)` |
-| `recommender_metrics_snapshots` | One row per gated run | `run_id` (PK), `model_name`, `dataset_name`, `metrics_json` (JSONB), `gates_passed`, `created_at` |
+1. **Direct lookup.** `movie_item_recommendations` answers "the 20 nearest neighbours of this
+   item" with one indexed `SELECT`. No vector extension required.
+2. **Vector search.** Load `movie_latent_vectors` into PostgreSQL with `pgvector` and query it
+   with cosine distance. This is also the path that accepts a composed query vector later.
 
-**What is implemented, precisely.** The shipped model is a **0-user item-to-item** recommender.
-Given a movie the visitor is already looking at, it returns that movie's 20 nearest latent
-neighbours from `movie_item_recommendations` (or the same search through the HNSW index on
-`movie_latent_vectors`). No user vector, session, or login is needed, which is what makes it work
-for an anonymous visitor on a TMDB-backed page.
+A reference `pgvector` schema for the second option:
 
-**What is planned, not implemented.** Real-time **user fold-in** is the documented cold-start
-path: take the items a user has rated, sum their normalised item factors, and score the
-catalogue against that pseudo-user vector. The export is shaped for it (normalised item factors
-plus `train_positive_count`) and `neon_schema.sql` names it in its header comment, but no
-fold-in function, endpoint, or online scoring code exists in this repository yet. The card does
-not claim per-user personalisation today.
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
 
-**What is not shipped.** There is no loader for these three tables. Unlike the RAG pipeline,
-which has `load_rag_index.py` with alias promotion and a live gate, the recommender schema is
-DDL only, and the two Parquet exports are the only populated form of the model. Note also that
-`movie_item_recommendations.model_version` is not produced by the trainer export, so any future
-loader must supply it.
+CREATE TABLE movie_latent_vectors (
+    tmdb_id              INTEGER PRIMARY KEY,
+    movielens_id         INTEGER UNIQUE NOT NULL,
+    train_positive_count INTEGER NOT NULL,
+    embedding            VECTOR(64) NOT NULL,
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ON movie_latent_vectors USING hnsw (embedding vector_cosine_ops);
 
-## CT-AI v2 quality gates
+CREATE TABLE movie_item_recommendations (
+    source_tmdb_id      INTEGER NOT NULL,
+    recommended_tmdb_id INTEGER NOT NULL,
+    rank                INTEGER NOT NULL,
+    similarity_score    DOUBLE PRECISION NOT NULL,
+    model_version       TEXT NOT NULL,
+    PRIMARY KEY (source_tmdb_id, rank)
+);
+```
 
-Both gates are computed inside the pipeline and persisted in `recommender_metrics.json` under
-`ct_ai_gates`. Both passed on this run. There is no `--gates-only` mode for this pipeline: the
-gates are re-derived by re-running the pipeline.
+**What this artifact is.** A **0-user item-to-item** recommender. Given an item, it returns that
+item's 20 nearest latent neighbours — no user vector, session, or login involved, which is what
+makes it usable for an anonymous visitor.
+
+**What is planned, not implemented.** **User fold-in** is the natural extension: sum the
+normalised item factors of the items a user interacted with, and score the catalogue against
+that pseudo-user vector. The export is shaped for it (L2-normalised item factors plus
+`train_positive_count`), but no fold-in function, endpoint, or online scoring code ships with
+this artifact. Nothing here claims per-user personalisation.
+
+**What is not shipped.** There is no loader: the two Parquet exports are the only populated form
+of the model. Note that `movie_item_recommendations.model_version` is not produced by the
+trainer export, so a loader must supply it.
+
+## Quality gates
+
+Both gates are computed inside the pipeline and persisted in its metrics output. Both passed on
+this run. There is no `--gates-only` mode for this pipeline, so the gates are re-derived by
+re-running it.
 
 ### 1. Temporal leakage gate — zero tolerance
 
@@ -219,19 +281,15 @@ ahead at K=3, 5, and 20 as well, but that is reported evidence, not a gated asse
 - **The DDL and the export disagree on one column.** `movie_item_recommendations.model_version`
   is required by the schema and absent from the Parquet export, so a load step must invent or
   inherit it. This is a real gap, recorded rather than papered over.
-- **The run log and the JSON agree on every measured figure; their framing differs in one place.**
-  `L7` states that the baseline gate passed "across K=3,5,10,20", while the gate as implemented
-  asserts only at the reference K=10. The JSON confirms positive lift at all four K
-  (`relative_lift_pct_by_k`), so the run-log sentence is not wrong about the evidence, but this
-  card states the gate as it is coded: a strict K=10 comparison, with the per-K table as
-  reported (ungated) evidence.
 
 ## Intended use
 
-- Item-to-item "more like this" recommendations on TMDB-backed movie pages, driven by latent
-  similarity learned from MovieLens behaviour.
-- Demonstrating a reproducible recommender loop with a temporal holdout, a real baseline, and
-  CT-AI gates that can fail.
+- Item-to-item "more like this" recommendations served straight from the precomputed tables, with
+  no ratings matrix and no per-user history.
+- Bootstrapping a ranking signal where no user history exists yet: look up the neighbours of the
+  item the visitor is already viewing.
+- Training or evaluating your own recommender: the 64-dimensional item factors are usable as
+  features, and the holdout numbers above give you a baseline to compare against.
 
 ## Out of scope
 
@@ -242,11 +300,17 @@ ahead at K=3, 5, and 20 as well, but that is reported evidence, not a gated asse
   positives, not calibrated scores.
 - Serving brand-new items or a newly released film: no interaction data means no vector.
 
-## Ethical considerations and attribution
+## Provenance, licensing and attribution
 
-- **Training data**: MovieLens `ml-latest`, GroupLens Research, non-commercial research and
-  education use. Review the MovieLens usage licence before any commercial deployment; this
-  repository redistributes no ratings.
+- **Licence of this artifact: CC-BY-NC-4.0.** It covers the two exported Parquet tables, this
+  dataset card, and the pipeline output that produced them. Use them, share them, adapt them,
+  with attribution — but not commercially, because that is the boundary the source data already
+  carries.
+- **Training data: MovieLens `ml-latest`** (F. Maxwell Harper and Joseph A. Konstan, *The
+  MovieLens Datasets: History and Context*, ACM TiiS 5(4), 2015), distributed by GroupLens
+  Research for **non-commercial research and education** use. No ratings are redistributed
+  here. The latent factors are a factorization of that ratings matrix, which is why this
+  artifact inherits the non-commercial restriction instead of being relicensed around it.
 - **No user identifiers leave the pipeline.** The exports contain `tmdb_id`, `movielens_id`,
   interaction counts, latent numbers, and similarity scores — no `userId`, no timestamp, no
   rating row. `recommender_metrics_snapshots` stores aggregate metrics only.
@@ -259,16 +323,21 @@ ahead at K=3, 5, and 20 as well, but that is reported evidence, not a gated asse
   so no TMDB licence term is implicated by the model, and the presentation layer stays
   replaceable.
 - **Latent factors are not human-interpretable.** They can leak aggregate demographic preference
-  patterns even without user identifiers. Do not publish per-item factor values as if they were
+  patterns even without user identifiers. Do not present per-item factor values as if they were
   neutral genre tags.
+- **Two published datasets, two licences.** The catalog these tables join to is published
+  separately as `FluxFae/ml-movie-catalog-2026` (CC-BY-SA-4.0, with MovieLens-derived columns
+  flagged non-commercial). This export is CC-BY-NC-4.0 because it is a factorization of the
+  MovieLens ratings matrix, not because of the catalog. No plot text, genre, title or release
+  date is used as a feature here.
 
 ## Reproduction
 
 ```bash
-# Prerequisite: the Master Catalog, built as documented in docs/DATASET_CARD.md
-# (artifacts/catalog/master_catalog_enriched.parquet)
+# Prerequisite: the enriched catalog, published as data/master_catalog_enriched.parquet in
+# FluxFae/ml-movie-catalog-2026, plus the MovieLens ml-latest ratings.csv from GroupLens
 
-# Full pipeline: temporal split, PureSVD + popularity baseline, both CT-AI gates, exports
+# Full pipeline: temporal split, PureSVD + popularity baseline, both quality gates, exports
 uv sync --extra dev --extra recommender
 uv run python -m ml_movie_data.recommender.train_recommender \
   --catalog artifacts/catalog/master_catalog_enriched.parquet \

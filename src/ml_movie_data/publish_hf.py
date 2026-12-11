@@ -67,18 +67,18 @@ TARGETS: dict[str, Target] = {
     ),
     "sentiment": Target(
         repo_type="model",
-        repo_name="movie-sentiment-onnx",
+        repo_name="movie-review-sentiment-onnx-int8",
         files=(
             ("artifacts/sentiment/onnx_int8/model_int8.onnx", "model_int8.onnx"),
+            ("artifacts/sentiment/onnx_int8/config.json", "config.json"),
             ("artifacts/sentiment/onnx_int8/tokenizer.json", "tokenizer.json"),
             ("artifacts/sentiment/onnx_int8/tokenizer_config.json", "tokenizer_config.json"),
-            ("artifacts/sentiment/sentiment_metrics.json", "sentiment_metrics.json"),
             ("docs/MODEL_CARD.md", "README.md"),
         ),
     ),
     "recommender": Target(
-        repo_type="model",
-        repo_name="movie-recommender",
+        repo_type="dataset",
+        repo_name="ml-movie-recommender-2026",
         files=(
             (
                 "artifacts/recommender/movie_latent_vectors.parquet",
@@ -88,8 +88,7 @@ TARGETS: dict[str, Target] = {
                 "artifacts/recommender/movie_item_recommendations.parquet",
                 "data/movie_item_recommendations.parquet",
             ),
-            ("artifacts/recommender/recommender_metrics.json", "data/recommender_metrics.json"),
-            ("docs/MODEL_CARD_RECOMMENDER.md", "README.md"),
+            ("docs/DATASET_CARD_RECOMMENDER.md", "README.md"),
         ),
     ),
 }

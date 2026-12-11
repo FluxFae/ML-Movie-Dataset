@@ -1,10 +1,31 @@
+---
+license: mit
+language:
+  - en
+library_name: onnx
+pipeline_tag: text-classification
+base_model: distilroberta-base
+tags:
+  - onnx
+  - onnxruntime
+  - int8
+  - quantized
+  - distilroberta
+  - sentiment-analysis
+  - movie-reviews
+pretty_name: Movie Review Sentiment — DistilRoBERTa ONNX INT8
+---
+
 # Model Card — Movie Review Sentiment (DistilRoBERTa → ONNX INT8)
 
 Binary sentiment classification (negative / positive) for movie reviews, fine-tuned on
 ACL-IMDB and exported to ONNX INT8 for CPU-only inference on Hugging Face Spaces.
-Quality gates are ISTQB CT-AI v2 behavioral checks, not just accuracy numbers.
+Every number below is measured and reproducible; the pipeline also runs behavioral
+robustness checks, not just accuracy.
 
 - **Model artifact**: `artifacts/sentiment/onnx_int8/model_int8.onnx` (not tracked in git; rebuilt by the pipeline)
+- **Published repo**: [`FluxFae/movie-review-sentiment-onnx-int8`](https://huggingface.co/FluxFae/movie-review-sentiment-onnx-int8)
+- **License**: MIT — see [Provenance, licensing and attribution](#provenance-licensing-and-attribution)
 - **Pipeline**: `src/ml_movie_data/sentiment/train_sentiment.py`
 - **Serving**: `src/ml_movie_data/sentiment/app.py` (FastAPI) + `spaces/sentiment/` (HF Space Docker image)
 - **Metrics source**: `artifacts/sentiment/sentiment_metrics.json` (regenerated per run)
@@ -23,7 +44,7 @@ Quality gates are ISTQB CT-AI v2 behavioral checks, not just accuracy numbers.
 | Train / val / test | 22,500 / 2,500 / 25,000 reviews (10% stratified validation split) |
 | Training wall time | 294.67 s (~5 min) |
 | Best validation F1 | 0.918725 |
-| Export | ONNX opset 17 + dynamic INT8 quantization |
+| Export | ONNX opset 14 + dynamic INT8 quantization |
 | Model size | 313.42 MB (fp32) → 190.34 MB (INT8), −39.27% |
 | Primary metric run | `random_state=42`, deterministic sorted file order |
 
@@ -50,10 +71,10 @@ Measured with the INT8 ONNX model on the 25,000-review test set, single-threaded
 | Single review, p50 | 21.62 ms |
 | Full 25k evaluation | 582.78 s |
 
-The Space hero request path is `/predict` (one review); 19 ms p50 leaves the endpoint
-interactive on a free CPU instance with no GPU.
+The Space's main request path is `/predict` (one review); ~19 ms mean per review leaves
+the endpoint interactive on a free CPU instance with no GPU.
 
-## CT-AI v2 quality gates
+## Quality gates
 
 All gates are computed inside the pipeline and persisted in `sentiment_metrics.json`.
 `--gates-only` re-runs them against an already exported ONNX model, so CI can re-verify a
@@ -109,10 +130,10 @@ scores 0.0, never a free pass.
   great, although the script fell apart") are misclassified, while all 4 curated adversarial
   cases pass. The model tends to weight the first strong cue in a mixed review.
 - **Truncation at 256 tokens.** ACL-IMDB reviews run up to ~1,000 tokens; the tail of long
-  reviews never reaches the model. TMDB user reviews are typically far shorter, so the serving
-  domain is easier than the training domain.
-- **Domain shift.** Training data is IMDb long-form reviews from 2002–2011. TMDB ratings are
-  short, modern, often ironic or star-only, and frequently contain no sentiment text at all.
+  reviews never reaches the model. Short reviews typical of a web application are far shorter,
+  so that serving domain is easier than the training domain.
+- **Domain shift.** Training data is IMDb long-form reviews from 2002–2011. Short, modern
+  user-submitted reviews are often ironic, star-only, or contain no sentiment text at all.
   Treat the output as a signal on the text, not as a rating prediction.
 - **A directional template was corrected mid-run.** The original second template
   ("I did not find the movie {adj}.") was unnatural English and produced 3 of 4 directional
@@ -124,38 +145,50 @@ scores 0.0, never a free pass.
 
 ## Intended use
 
-- Sentiment scoring of movie review text in the portfolio web app (TMDB-backed).
-- Demonstrating a CPU-only INT8 deployment path with reproducible CT-AI quality gates.
+- Sentiment scoring of English movie review text supplied by your application.
+- CPU-only INT8 inference: the published artifact runs on commodity hardware with no GPU.
 
 ## Out of scope
 
 - Moderation, safety filtering, or any decision about a person.
-- Predicting TMDB star ratings from review text.
+- Predicting star ratings or user scores from review text.
 - Any use where a sentiment flip is an irreversible or high-stakes action.
 
-## Ethical considerations and attribution
+## Provenance, licensing and attribution
 
-- **Training data**: ACL-IMDB (Maas et al., 2011), released for research use. Review the
-  dataset licence before any commercial deployment; this repository does not redistribute it.
+- **License of this artifact: MIT.** It covers the exported ONNX weights, the tokenizer files,
+  this model card and the pipeline code that produced them. Use it, modify it, redistribute it,
+  ship it in a commercial product — no permission needed.
+- **Training data: ACL-IMDB only** (Maas et al., 2011): 50,000 IMDb movie reviews, released for
+  **research use**. This repository does not redistribute the corpus. MIT is granted over the
+  model artifacts; it cannot relicense the training corpus. If you deploy this model
+  commercially, make your own assessment of the ACL-IMDB terms for the data behind the weights.
+- **No TMDB content was used to train or evaluate this model.** TMDB appears in the reference
+  application only as presentation-layer metadata (movie ids, titles, artwork). No TMDB review
+  text, rating, image or any other TMDB-sourced material entered the training set, the
+  validation split, the held-out test set, or any quality gate reported above. The `tmdb_id`
+  column that links the catalog to the web app comes from the MovieLens `links` file, not from
+  a TMDB export.
+- **Base model**: `distilroberta-base`, released under **Apache-2.0**. The quantized weights here
+  are derived from it, so that Apache-2.0 attribution travels with this artifact even though
+  this model itself is offered under MIT.
 - **Reviews are user-generated content** containing strong language and opinions. The model
   learns those opinions statistically and reproduces their biases; it does not represent
   the views of the maintainers.
 - **No personal data** is included in the exported model beyond what is encoded in the
   public ACL-IMDB corpus.
+- **Model, not dataset.** The dataset this project publishes is a separate artifact with its
+  own licence: `FluxFae/ml-movie-catalog-2026` (CC-BY-SA-4.0, with MovieLens-derived columns
+  flagged non-commercial). Nothing from that catalog was used to train this model.
 
 ## Reproduction
 
 ```bash
-# Full pipeline: TF-IDF baseline, fine-tune, ONNX INT8 export, all CT-AI gates (~20 min on RTX 5070)
+# Full pipeline: TF-IDF baseline, fine-tune, ONNX INT8 export, all quality gates (~20 min on RTX 5070)
 uv run python -m ml_movie_data.sentiment.train_sentiment
 
 # Re-run every gate against the exported ONNX model only (no GPU, ~20 s)
 uv run python -m ml_movie_data.sentiment.train_sentiment --gates-only
-
-# Fast smoke of the whole pipeline on a small slice
-uv run python -m ml_movie_data.sentiment.train_sentiment \
-  --out-dir artifacts/sentiment-smoke --max-train-samples 400 --max-test-samples 200 \
-  --epochs 1 --max-length 128
 
 # Tests
 uv run pytest tests/test_sentiment.py -q
