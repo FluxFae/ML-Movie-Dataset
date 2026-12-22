@@ -817,3 +817,40 @@ def test_push_plan_asks_the_hub_for_a_private_metrics_repository(tmp_path: Path)
     assert [repo_path for _local, repo_path in api.uploaded()] == [
         repo for _local, repo in METRICS_UPLOADS
     ]
+
+
+@pytest.mark.parametrize(
+    ("target", "repo_id", "repo_type", "uploads"),
+    [
+        ("dataset", f"{DEFAULT_NAMESPACE}/ml-movie-catalog-2026", "dataset", DATASET_UPLOADS),
+        (
+            "sentiment",
+            f"{DEFAULT_NAMESPACE}/movie-review-sentiment-onnx-int8",
+            "model",
+            SENTIMENT_UPLOADS,
+        ),
+        (
+            "recommender",
+            f"{DEFAULT_NAMESPACE}/ml-movie-recommender-2026",
+            "dataset",
+            RECOMMENDER_UPLOADS,
+        ),
+    ],
+)
+def test_push_plan_never_asks_for_a_private_public_target(
+    tmp_path: Path, target: str, repo_id: str, repo_type: str, uploads: list[tuple[str, str]]
+) -> None:
+    """The private flag belongs to the metrics target alone: a public create call is unchanged."""
+    root = _make_root(tmp_path, uploads)
+    api = RecordingApi()
+
+    push_plan(build_plan(target, root=root), token=TOKEN, api=api)
+
+    assert api.calls[0][1] == {"repo_id": repo_id, "repo_type": repo_type, "exist_ok": True}
+
+
+def test_build_plan_for_metrics_fails_closed_when_one_gate_json_is_missing(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, METRICS_UPLOADS[:-1])
+
+    with pytest.raises(ValueError, match=r"cloudflare_parity\.json"):
+        build_plan("metrics", root=root)

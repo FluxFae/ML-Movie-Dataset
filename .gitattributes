@@ -1,0 +1,7 @@
+# The four gate-metrics JSONs are pinned by sha256 as CRLF bytes (MLOps registry
+# pins recommender_metrics.json at revision 468715e4…). Store and check them out
+# byte-for-byte: no EOL conversion on any platform.
+artifacts/recommender/recommender_metrics.json -text
+artifacts/sentiment/sentiment_metrics.json -text
+artifacts/rag/rag_metrics.json -text
+artifacts/rag/cloudflare_parity.json -text
