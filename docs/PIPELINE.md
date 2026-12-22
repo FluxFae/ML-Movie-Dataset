@@ -50,6 +50,24 @@ uv sync --extra dev --extra recommender
   --top-k-export 20
 ```
 
+### Loading the recommendations into Neon
+
+The loader reads `artifacts/recommender/movie_item_recommendations.parquet` (the precomputed item-to-item neighbours the site reads on every movie page), validates the invariants the serving table depends on before it touches the database, writes the rows into `movie_item_recommendations` in batches with `model_version` stamped on each one, and verifies the row count inside the same transaction before it commits: a bad load rolls back and leaves the previous content untouched. `--model-version` defaults to `mmd-rec-v1`; `--replace` deletes the existing rows in that same transaction before inserting. The connection string follows the same rule as the RAG loader: `DATABASE_URL` from the environment or `--dsn`, never echoed back, with `.env.local` (then `.env`) loaded the same way (`--env-file` picks the file explicitly).
+
+```bash
+# .env.local (gitignored): the Neon project's direct connection string
+# DATABASE_URL=postgresql://neondb_owner:...@ep-xxxx.eu-central-1.aws.neon.tech/neondb?sslmode=require
+
+uv sync --extra dev --extra rag --extra recommender
+.venv/Scripts/python.exe -m ml_movie_data.recommender.load_recommender_index
+
+# validate the export and print the load plan, no connection opened
+.venv/Scripts/python.exe -m ml_movie_data.recommender.load_recommender_index --dry-run
+
+# re-load from scratch (deletes the current rows first, in the same transaction)
+.venv/Scripts/python.exe -m ml_movie_data.recommender.load_recommender_index --replace
+```
+
 ## Plot RAG Pipeline & pgvector Index
 
 Chunk the Top-N plots by rating count, embed them with `google/embeddinggemma-2` (mean pooling, L2-normalised, model-card retrieval prompts), export the artifacts, and enforce the RAG gates (retrieval quality, chunk transparency, embedding stability). The Neon schema is [rag_schema.sql](../src/ml_movie_data/rag/rag_schema.sql): generations are written under a fresh name and promoted by alias.

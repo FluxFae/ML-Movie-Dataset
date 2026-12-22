@@ -84,7 +84,10 @@ without a GPU.
   — MIT, 190 MB INT8, CPU only. Download it and run it with `onnxruntime`, or read the card there.
 - Model card: [docs/MODEL_CARD.md](docs/MODEL_CARD.md). The same text is published as the README of the
   Hub repo, so the two stay in sync.
-- The Docker image the application serves it from lives in [`spaces/sentiment`](spaces/sentiment).
+- The application serves it from the separate MLOps service, which bakes `model_int8.onnx` into its own
+  container. [`spaces/sentiment`](spaces/sentiment) is a standalone community demo — a FastAPI service
+  exposing `/health`, `/metrics`, `/predict` and `/predict/batch` — that packages the same model for
+  sharing; it is not part of this project's pipeline or serving path.
 
 ## Recommender
 
