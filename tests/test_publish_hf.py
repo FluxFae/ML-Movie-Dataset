@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
+from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -53,18 +58,45 @@ METRICS_UPLOADS = [
     ("artifacts/rag/cloudflare_parity.json", "cloudflare_parity.json"),
 ]
 
+METRICS_PIPELINE_MODULES = {
+    "recommender_metrics.json": "ml_movie_data.recommender.train_recommender",
+    "sentiment_metrics.json": "ml_movie_data.sentiment.train_sentiment",
+    "rag_metrics.json": "ml_movie_data.rag.build_rag_index",
+    "cloudflare_parity.json": "ml_movie_data.rag.cloudflare_parity",
+}
+
+METRICS_FIXTURE_TEXTS = {
+    "artifacts/recommender/recommender_metrics.json": (
+        '{\n  "generated_at": "2026-01-01T00:00:00+00:00",\n  "ndcg_at_10": 0.42\n}\n'
+    ),
+    "artifacts/sentiment/sentiment_metrics.json": (
+        '{\n  "generated_at": "2026-01-02T00:00:00+00:00",\n'
+        '  "gates_recomputed_at": "2026-01-03T00:00:00+00:00",\n'
+        '  "f1": 0.9\n}\n'
+    ),
+    "artifacts/rag/rag_metrics.json": ('{\n  "generated_at": "2026-01-04T00:00:00+00:00"\n}\n'),
+    "artifacts/rag/cloudflare_parity.json": (
+        '{\n  "generated_at": "2026-01-05T00:00:00+00:00"\n}\n'
+    ),
+}
+
 
 class RecordingApi:
     """Fake ``HfApi`` that records every call and touches nothing."""
 
-    def __init__(self) -> None:
+    def __init__(self, repo_sha: str | None = "a" * 40) -> None:
         self.calls: list[tuple[str, dict[str, object]]] = []
+        self.repo_sha = repo_sha
 
     def create_repo(self, **kwargs: object) -> None:
         self.calls.append(("create_repo", dict(kwargs)))
 
     def upload_file(self, **kwargs: object) -> None:
         self.calls.append(("upload_file", dict(kwargs)))
+
+    def repo_info(self, **kwargs: object) -> SimpleNamespace:
+        self.calls.append(("repo_info", dict(kwargs)))
+        return SimpleNamespace(sha=self.repo_sha)
 
     def call_names(self) -> list[str]:
         return [name for name, _kwargs in self.calls]
@@ -86,16 +118,24 @@ class ExplodingApi:
     def upload_file(self, **_kwargs: object) -> None:
         raise AssertionError("the API must not be called")
 
+    def repo_info(self, **_kwargs: object) -> None:
+        raise AssertionError("the API must not be called")
+
 
 class FailingUploadApi:
     """Fake ``HfApi`` that accepts ``succeeding`` uploads and then fails once."""
 
-    def __init__(self, succeeding: int) -> None:
+    def __init__(self, succeeding: int, repo_sha: str | None = "b" * 40) -> None:
         self.succeeding = succeeding
+        self.repo_sha = repo_sha
         self.calls: list[tuple[str, dict[str, object]]] = []
 
     def create_repo(self, **kwargs: object) -> None:
         self.calls.append(("create_repo", dict(kwargs)))
+
+    def repo_info(self, **kwargs: object) -> SimpleNamespace:
+        self.calls.append(("repo_info", dict(kwargs)))
+        return SimpleNamespace(sha=self.repo_sha)
 
     def upload_file(self, **kwargs: object) -> None:
         uploaded_so_far = [name for name, _kwargs in self.calls if name == "upload_file"]
@@ -202,6 +242,10 @@ class ArgumentRecordingApi:
     def upload_file(self, *args: object, **kwargs: object) -> None:
         self.calls.append(("upload_file", args, dict(kwargs)))
 
+    def repo_info(self, *args: object, **kwargs: object) -> SimpleNamespace:
+        self.calls.append(("repo_info", args, dict(kwargs)))
+        return SimpleNamespace(sha="c" * 40)
+
 
 @pytest.fixture()
 def isolated_token(monkeypatch: pytest.MonkeyPatch):
@@ -219,6 +263,14 @@ def _make_root(tmp_path: Path, uploads: list[tuple[str, str]]) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(f"placeholder for {local}".encode())
     return tmp_path
+
+
+def _make_metrics_root(tmp_path: Path) -> Path:
+    """Create the four metrics JSONs with real timestamps for manifest assertions."""
+    root = _make_root(tmp_path, METRICS_UPLOADS)
+    for local, text in METRICS_FIXTURE_TEXTS.items():
+        (root / local).write_text(text, encoding="utf-8")
+    return root
 
 
 # --- planning -------------------------------------------------------------
@@ -801,13 +853,15 @@ def test_build_plan_for_metrics_ships_the_four_gate_json_to_the_private_dataset(
 
 def test_push_plan_asks_the_hub_for_a_private_metrics_repository(tmp_path: Path) -> None:
     """A missing metrics repo must never be created public: the request says private."""
-    root = _make_root(tmp_path, METRICS_UPLOADS)
+    root = _make_metrics_root(tmp_path)
     plan = build_plan("metrics", root=root)
     api = RecordingApi()
 
     push_plan(plan, token=TOKEN, api=api)
 
-    assert api.call_names() == ["create_repo"] + ["upload_file"] * len(METRICS_UPLOADS)
+    assert api.call_names() == (
+        ["create_repo"] + ["upload_file"] * len(METRICS_UPLOADS) + ["repo_info", "upload_file"]
+    )
     assert api.calls[0][1] == {
         "repo_id": f"{DEFAULT_NAMESPACE}/ml-movie-serving-metrics",
         "repo_type": "dataset",
@@ -816,7 +870,178 @@ def test_push_plan_asks_the_hub_for_a_private_metrics_repository(tmp_path: Path)
     }
     assert [repo_path for _local, repo_path in api.uploaded()] == [
         repo for _local, repo in METRICS_UPLOADS
+    ] + ["manifest.json"]
+
+
+def test_push_plan_writes_the_metrics_publish_manifest(tmp_path: Path) -> None:
+    root = _make_metrics_root(tmp_path)
+    plan = build_plan("metrics", root=root)
+    api = RecordingApi(repo_sha="1" * 40)
+
+    push_plan(plan, token=TOKEN, api=api)
+
+    manifest_path = root / "manifests" / "ml-movie-serving-metrics.json"
+    raw = manifest_path.read_bytes()
+    assert raw.endswith(b"\n")
+    assert b"\r\n" not in raw
+    text = raw.decode("utf-8")
+    assert TOKEN not in text
+    manifest = json.loads(text)
+    assert manifest["schema_version"] == 1
+    assert manifest["artifact"] == "ml-movie-serving-metrics"
+    assert manifest["hf_repo"] == plan.repo_id
+    assert manifest["hf_revision_sha"] == "1" * 40
+    assert re.fullmatch(r"[0-9a-f]{40}", manifest["data_git_commit"])
+    assert datetime.fromisoformat(manifest["published_at"]).tzinfo is not None
+    assert set(manifest["files"]) == {
+        "recommender_metrics.json",
+        "sentiment_metrics.json",
+        "rag_metrics.json",
+        "cloudflare_parity.json",
+    }
+    expected_generated_at = {
+        "recommender_metrics.json": "2026-01-01T00:00:00+00:00",
+        "sentiment_metrics.json": "2026-01-02T00:00:00+00:00",
+        "rag_metrics.json": "2026-01-04T00:00:00+00:00",
+        "cloudflare_parity.json": "2026-01-05T00:00:00+00:00",
+    }
+    for local, repo_path in METRICS_UPLOADS:
+        data = (root / local).read_bytes()
+        entry = manifest["files"][repo_path]
+        assert entry["size_bytes"] == len(data)
+        assert entry["sha256"] == hashlib.sha256(data).hexdigest()
+        assert entry["generated_at"] == expected_generated_at[repo_path]
+        assert entry["pipeline_module"] == METRICS_PIPELINE_MODULES[repo_path]
+        assert list(entry) == [
+            key
+            for key in (
+                "size_bytes",
+                "sha256",
+                "generated_at",
+                "gates_recomputed_at",
+                "pipeline_module",
+            )
+            if key in entry
+        ]
+    assert "gates_recomputed_at" not in manifest["files"]["recommender_metrics.json"]
+    assert (
+        manifest["files"]["sentiment_metrics.json"]["gates_recomputed_at"]
+        == "2026-01-03T00:00:00+00:00"
+    )
+    assert "gates_recomputed_at" not in manifest["files"]["rag_metrics.json"]
+    assert "gates_recomputed_at" not in manifest["files"]["cloudflare_parity.json"]
+
+
+def test_push_plan_metrics_uploads_the_manifest_after_asking_repo_info(
+    tmp_path: Path,
+) -> None:
+    root = _make_metrics_root(tmp_path)
+    plan = build_plan("metrics", root=root)
+    api = RecordingApi(repo_sha="2" * 40)
+
+    uploaded = push_plan(plan, token=TOKEN, api=api)
+
+    assert api.call_names() == (
+        ["create_repo"] + ["upload_file"] * len(METRICS_UPLOADS) + ["repo_info", "upload_file"]
+    )
+    assert api.calls[-2][1] == {"repo_id": plan.repo_id, "repo_type": plan.repo_type}
+    manifest_path = root / "manifests" / "ml-movie-serving-metrics.json"
+    assert api.calls[-1][1] == {
+        "path_or_fileobj": str(manifest_path),
+        "path_in_repo": "manifest.json",
+        "repo_id": plan.repo_id,
+        "repo_type": plan.repo_type,
+    }
+    assert [repo_path for repo_path, _size in uploaded] == [
+        repo for _local, repo in METRICS_UPLOADS
+    ] + ["manifest.json"]
+    assert uploaded[-1][1] == manifest_path.stat().st_size
+
+
+def test_push_plan_manifest_records_null_when_repo_info_has_no_sha(tmp_path: Path) -> None:
+    root = _make_metrics_root(tmp_path)
+    plan = build_plan("metrics", root=root)
+
+    push_plan(plan, token=TOKEN, api=RecordingApi(repo_sha=None))
+
+    manifest = json.loads(
+        (root / "manifests" / "ml-movie-serving-metrics.json").read_text(encoding="utf-8")
+    )
+    assert manifest["hf_revision_sha"] is None
+
+
+def test_push_plan_manifest_uses_null_for_missing_or_unreadable_generated_at(
+    tmp_path: Path,
+) -> None:
+    root = _make_metrics_root(tmp_path)
+    (root / "artifacts/recommender/recommender_metrics.json").write_text(
+        '{"ndcg_at_10": 0.42}\n', encoding="utf-8"
+    )
+    (root / "artifacts/sentiment/sentiment_metrics.json").write_text("not json\n", encoding="utf-8")
+    plan = build_plan("metrics", root=root)
+
+    push_plan(plan, token=TOKEN, api=RecordingApi())
+
+    manifest = json.loads(
+        (root / "manifests" / "ml-movie-serving-metrics.json").read_text(encoding="utf-8")
+    )
+    files = manifest["files"]
+    assert files["recommender_metrics.json"]["generated_at"] is None
+    assert files["sentiment_metrics.json"]["generated_at"] is None
+    assert "gates_recomputed_at" not in files["sentiment_metrics.json"]
+    malformed = (root / "artifacts/sentiment/sentiment_metrics.json").read_bytes()
+    assert files["sentiment_metrics.json"]["sha256"] == hashlib.sha256(malformed).hexdigest()
+
+
+def test_push_plan_dataset_writes_no_manifest_and_never_asks_repo_info(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, DATASET_UPLOADS)
+    plan = build_plan("dataset", root=root)
+    api = RecordingApi()
+
+    push_plan(plan, token=TOKEN, api=api)
+
+    assert not (root / "manifests").exists()
+    assert api.call_names() == ["create_repo"] + ["upload_file"] * len(DATASET_UPLOADS)
+    assert "repo_info" not in api.call_names()
+    assert all(
+        call["path_in_repo"] != "manifest.json" for name, call in api.calls if name == "upload_file"
+    )
+
+
+def test_push_plan_manifest_upload_failure_reports_the_four_uploaded_json(
+    tmp_path: Path,
+) -> None:
+    root = _make_metrics_root(tmp_path)
+    plan = build_plan("metrics", root=root)
+    api = FailingUploadApi(succeeding=4)
+
+    with pytest.raises(PushFailed) as excinfo:
+        push_plan(plan, token=TOKEN, api=api)
+
+    failure = excinfo.value
+    assert failure.uploaded == [
+        (upload.repo_path, upload.local_path.stat().st_size) for upload in plan.uploads
     ]
+    assert failure.failed_path == "manifest.json"
+    message = str(failure)
+    assert "manifest.json" in message
+    assert "4 files uploaded before the failure" in message
+    assert TOKEN not in message
+    assert str(root) not in message
+
+
+def test_run_publish_dry_run_metrics_writes_no_manifest(tmp_path: Path) -> None:
+    root = _make_metrics_root(tmp_path)
+
+    result = run_publish("metrics", api=ExplodingApi(), root=root)
+
+    assert result["dry_run"] is True
+    assert result["uploaded"] == []
+    assert [upload.repo_path for upload in result["plan"].uploads] == [
+        repo for _local, repo in METRICS_UPLOADS
+    ]
+    assert not (root / "manifests" / "ml-movie-serving-metrics.json").exists()
+    assert not (root / "manifests").exists()
 
 
 @pytest.mark.parametrize(

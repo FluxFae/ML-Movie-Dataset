@@ -26,9 +26,13 @@ uploaded nothing says so instead of claiming a partial publish.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
+import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +44,15 @@ GROWTH_CACHE = Path("artifacts") / "catalog" / "wikipedia_plot_cache.jsonl"
 REFUSED_NAMES = (".git", ".venv")
 DOTENV_PREFIX = ".env"
 RAW_DATA_DIR = "data"
+MANIFEST_ARTIFACT = "ml-movie-serving-metrics"
+MANIFEST_REPO_PATH = "manifest.json"
+MANIFEST_RELATIVE_PATH = Path("manifests") / f"{MANIFEST_ARTIFACT}.json"
+METRICS_PIPELINE_MODULES: dict[str, str] = {
+    "recommender_metrics.json": "ml_movie_data.recommender.train_recommender",
+    "sentiment_metrics.json": "ml_movie_data.sentiment.train_sentiment",
+    "rag_metrics.json": "ml_movie_data.rag.build_rag_index",
+    "cloudflare_parity.json": "ml_movie_data.rag.cloudflare_parity",
+}
 
 
 @dataclass(frozen=True)
@@ -127,6 +140,7 @@ class UploadPlan:
     repo_type: str
     uploads: tuple[Upload, ...]
     private: bool = False
+    root: Path | None = None
 
 
 def _file_count(count: int) -> str:
@@ -246,7 +260,98 @@ def build_plan(
         repo_type=spec.repo_type,
         uploads=tuple(uploads),
         private=spec.private,
+        root=base,
     )
+
+
+def _json_object(data: bytes | None) -> dict[str, Any] | None:
+    """Parse a top-level JSON object, returning ``None`` when it is unreadable."""
+    if data is None:
+        return None
+    try:
+        payload = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _manifest_file_entry(upload: Upload) -> dict[str, Any]:
+    """Describe one local JSON file for the publish manifest."""
+    try:
+        data: bytes | None = upload.local_path.read_bytes()
+    except OSError:
+        data = None
+    if data is None:
+        entry: dict[str, Any] = {"size_bytes": None, "sha256": None}
+    else:
+        entry = {"size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    payload = _json_object(data)
+    generated_at = payload.get("generated_at") if payload is not None else None
+    entry["generated_at"] = generated_at if isinstance(generated_at, str) else None
+    if payload is not None:
+        gates_recomputed_at = payload.get("gates_recomputed_at")
+        if isinstance(gates_recomputed_at, str):
+            entry["gates_recomputed_at"] = gates_recomputed_at
+    entry["pipeline_module"] = METRICS_PIPELINE_MODULES.get(upload.repo_path)
+    return entry
+
+
+def _data_git_commit() -> str | None:
+    """Return this checkout's HEAD sha, or ``None`` when git cannot answer."""
+    try:
+        completed = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if completed.returncode != 0:
+        return None
+    commit = completed.stdout.strip()
+    if len(commit) != 40 or any(char not in "0123456789abcdef" for char in commit):
+        return None
+    return commit
+
+
+def build_manifest(
+    plan: UploadPlan,
+    *,
+    hf_revision_sha: str | None,
+    data_git_commit: str | None,
+    published_at: str | None = None,
+) -> dict[str, Any]:
+    """Build the publish manifest record from the local files of a metrics plan."""
+    timestamp = published_at if published_at is not None else datetime.now(UTC).isoformat()
+    return {
+        "schema_version": 1,
+        "artifact": MANIFEST_ARTIFACT,
+        "hf_repo": plan.repo_id,
+        "hf_revision_sha": hf_revision_sha,
+        "data_git_commit": data_git_commit,
+        "published_at": timestamp,
+        "files": {upload.repo_path: _manifest_file_entry(upload) for upload in plan.uploads},
+    }
+
+
+def write_manifest(root: Path, manifest: dict[str, Any]) -> Path:
+    """Write the manifest as UTF-8 with LF newlines under ``root``."""
+    manifest_path = Path(root) / MANIFEST_RELATIVE_PATH
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return manifest_path
+
+
+def _published_revision_sha(client: Any, plan: UploadPlan) -> str | None:
+    """Read the Hub revision sha after the metrics uploads; ``None`` when absent."""
+    try:
+        info = client.repo_info(repo_id=plan.repo_id, repo_type=plan.repo_type)
+    except Exception:
+        return None
+    sha = getattr(info, "sha", None)
+    return sha if isinstance(sha, str) else None
 
 
 def push_plan(
@@ -291,6 +396,25 @@ def push_plan(
         except Exception as error:
             raise PushFailed(uploaded, upload.repo_path) from error
         uploaded.append((upload.repo_path, size))
+    if plan.target == "metrics":
+        manifest = build_manifest(
+            plan,
+            hf_revision_sha=_published_revision_sha(client, plan),
+            data_git_commit=_data_git_commit(),
+        )
+        root = plan.root if plan.root is not None else REPO_ROOT
+        manifest_path = write_manifest(root, manifest)
+        manifest_size = manifest_path.stat().st_size
+        try:
+            client.upload_file(
+                path_or_fileobj=str(manifest_path),
+                path_in_repo=MANIFEST_REPO_PATH,
+                repo_id=plan.repo_id,
+                repo_type=plan.repo_type,
+            )
+        except Exception as error:
+            raise PushFailed(uploaded, MANIFEST_REPO_PATH) from error
+        uploaded.append((MANIFEST_REPO_PATH, manifest_size))
     return uploaded
 
 
