@@ -27,7 +27,7 @@ robustness checks, not just accuracy.
 - **Published repo**: [`FluxFae/movie-review-sentiment-onnx-int8`](https://huggingface.co/FluxFae/movie-review-sentiment-onnx-int8)
 - **License**: MIT — see [Provenance, licensing and attribution](#provenance-licensing-and-attribution)
 - **Pipeline**: `src/ml_movie_data/sentiment/train_sentiment.py`
-- **Serving**: `src/ml_movie_data/sentiment/app.py` (FastAPI) + `spaces/sentiment/` (HF Space Docker image)
+- **Serving**: the site that uses this model serves it from its own inference service, which bakes `model_int8.onnx` into its container. `src/ml_movie_data/sentiment/app.py` (FastAPI) + `spaces/sentiment/` is a standalone demo image that packages the same model for community use; it is not the serving path.
 - **Metrics source**: `artifacts/sentiment/sentiment_metrics.json` (regenerated per run)
 
 ## Model details
