@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "artifact": "ml-movie-serving-metrics",
+  "hf_repo": "FluxFae/ml-movie-serving-metrics",
+  "hf_revision_sha": "f9219477a8f998b235374605292a0646d356700b",
+  "data_git_commit": "c42413e29097bf0dc4db90396502f414ecaefdbe",
+  "published_at": "2026-12-22T13:36:23.707321+00:00",
+  "files": {
+    "recommender_metrics.json": {
+      "size_bytes": 4457,
+      "sha256": "24d15b8925d77d1743c5cbd12451caad4ac27bc2ccdd52d8681ee3546a8a52ae",
+      "generated_at": "2026-12-04T11:07:01.845617+00:00",
+      "pipeline_module": "ml_movie_data.recommender.train_recommender"
+    },
+    "sentiment_metrics.json": {
+      "size_bytes": 90314,
+      "sha256": "7b6053e9e9a3e9b7a3e411d74cc46177ed1c1ca141f71e471edabb95e751508e",
+      "generated_at": "2026-12-04T12:19:23.248345+00:00",
+      "gates_recomputed_at": "2026-12-04T12:21:29.962804+00:00",
+      "pipeline_module": "ml_movie_data.sentiment.train_sentiment"
+    },
+    "rag_metrics.json": {
+      "size_bytes": 5678,
+      "sha256": "402eba87fa253795329e38cb6c1d2ac5f57b4f20e87c7fc177e1f84d521d4a7f",
+      "generated_at": "2026-12-04T13:42:21.758250+00:00",
+      "pipeline_module": "ml_movie_data.rag.build_rag_index"
+    },
+    "cloudflare_parity.json": {
+      "size_bytes": 1545,
+      "sha256": "3d679f6db709908dc37e9743982637b3cc82b47f523cb3988b06811f19d3db10",
+      "generated_at": "2026-12-09T14:08:44.272988+00:00",
+      "pipeline_module": "ml_movie_data.rag.cloudflare_parity"
+    }
+  }
+}
