@@ -1,0 +1,193 @@
+{
+  "generated_at": "2026-12-04T13:42:21.758250+00:00",
+  "index": {
+    "generation": "mmd-v1",
+    "alias": "mmd-prod",
+    "embedder_name": "hf:google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e",
+    "embedder_dim": 768,
+    "distance_metric": "cosine",
+    "document_count": 5000,
+    "chunk_count": 19209,
+    "content_hash": "84721f9f6051ea56c281935e4676fbb89c1391b6313cdeb1bb85500f2e215ad2",
+    "origin_counts": {
+      "plot": 19209
+    },
+    "chunk_target_chars": 1200,
+    "chunk_overlap_chars": 200,
+    "top_n": 5000
+  },
+  "corpus": {
+    "plots_indexed": 5000,
+    "chunk_chars": {
+      "min": 40,
+      "mean": 1017.02,
+      "max": 1200
+    },
+    "chunks_per_plot_mean": 3.842
+  },
+  "eval": {
+    "self_retrieval": {
+      "case_count": 200,
+      "k_values": [
+        3,
+        5,
+        10
+      ],
+      "recall": {
+        "3": 0.79,
+        "5": 0.83,
+        "10": 0.865
+      },
+      "mrr": 0.757569,
+      "failure_count": 27,
+      "failures": [
+        {
+          "query": "Barb is shown to be pregnant and working as his receptionist.",
+          "relevant_tmdb_ids": [
+            11888
+          ]
+        },
+        {
+          "query": "There's some argument naturally on the part of the children to which Clinton says, \"I'd rather have a father than a mother any day\".",
+          "relevant_tmdb_ids": [
+            34152
+          ]
+        },
+        {
+          "query": "He also believes Tommy and Grace had a sexual relationship in his absence.",
+          "relevant_tmdb_ids": [
+            7445
+          ]
+        },
+        {
+          "query": "Alice runs and is attacked by a zombified Todd.",
+          "relevant_tmdb_ids": [
+            71679
+          ]
+        },
+        {
+          "query": "They then see their missing ball in a photograph taken at the science presentation.",
+          "relevant_tmdb_ids": [
+            11260
+          ]
+        },
+        {
+          "query": "He then makes his way across the street and into the coffee shop.",
+          "relevant_tmdb_ids": [
+            14667
+          ]
+        },
+        {
+          "query": "He touches her with the cross, causing her to collapse.",
+          "relevant_tmdb_ids": [
+            41436
+          ]
+        },
+        {
+          "query": "The plan backfires when Leon gets away from Dig.",
+          "relevant_tmdb_ids": [
+            20309
+          ]
+        },
+        {
+          "query": "He is obviously contrite and he has not yet forgiven himself for his actions.",
+          "relevant_tmdb_ids": [
+            8129
+          ]
+        },
+        {
+          "query": "So, the animals are rewarded with larger parts from then onward, their dreams coming true.",
+          "relevant_tmdb_ids": [
+            24662
+          ]
+        },
+        {
+          "query": "During the ensuing manhunt, the FBI locate and attack the hideout.",
+          "relevant_tmdb_ids": [
+            36648
+          ]
+        },
+        {
+          "query": "Maureen and Chris decide to get married and Stephanie goes back to her old boyfriend.",
+          "relevant_tmdb_ids": [
+            77780
+          ]
+        },
+        {
+          "query": "She sees him kidnapped by Cole and Jones, and steals a taxicab and chases after Cole's van.",
+          "relevant_tmdb_ids": [
+            48138
+          ]
+        },
+        {
+          "query": "With men closing in on him, Harry climbs up a tree to hide but is soon shot accidentally by Jeff, who skipped the wedding to hunt and shot at a bird that flew by Harry.",
+          "relevant_tmdb_ids": [
+            18283
+          ]
+        },
+        {
+          "query": "At the same time they activate a portal to another dimension.",
+          "relevant_tmdb_ids": [
+            217
+          ]
+        },
+        {
+          "query": "Phipps says that he must play the game of life to win, because no one wants to hear excuses.",
+          "relevant_tmdb_ids": [
+            16295
+          ]
+        },
+        {
+          "query": "As the townspeople gather outside the night of the broadcast, they see the satellite orbit across the sky.",
+          "relevant_tmdb_ids": [
+            13466
+          ]
+        },
+        {
+          "query": "Instantly falling for her, Blackwood poses as a Roman Catholic priest in order to meet her while she is held pending her continued arraignment.",
+          "relevant_tmdb_ids": [
+            17819
+          ]
+        },
+        {
+          "query": "However, the cops failed to find his stash of money.",
+          "relevant_tmdb_ids": [
+            690
+          ]
+        },
+        {
+          "query": "He then experiences an emotional conflict as he must face his fear in order to accept love, often breaking the fourth wall to do so.",
+          "relevant_tmdb_ids": [
+            17447
+          ]
+        }
+      ]
+    },
+    "min_recall": 0.8,
+    "min_mrr": 0.5,
+    "seed": 20261204
+  },
+  "ct_ai_gates": {
+    "retrieval_quality_gate": {
+      "passed": true,
+      "recall_at_10": 0.865,
+      "mrr": 0.757569,
+      "min_recall": 0.8,
+      "min_mrr": 0.5
+    },
+    "chunk_transparency_gate": {
+      "passed": true,
+      "hits_checked": 2000,
+      "empty_text_hits": 0,
+      "out_of_range_cosine_hits": 0,
+      "missing_identity_hits": 0
+    },
+    "embedding_stability_gate": {
+      "passed": true,
+      "min_cosine": 1.0,
+      "min_cosine_required": 0.9999,
+      "sample_size": 8
+    },
+    "gates_passed": true
+  }
+}

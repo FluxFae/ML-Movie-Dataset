@@ -107,7 +107,9 @@ Measured on 2026-12-09 (seed `20261204`, 200 queries + 200 documents): mean cosi
 
 ## Hugging Face Publishing
 
-`ml_movie_data.publish_hf` publishes the catalog, the sentiment ONNX model and the recommender artifacts to the Hub. It is **dry-run by default**: it prints the exact `local -> repo_path` plan, needs no token and performs no network call. Planning refuses to include a dotenv file, `.git`, `.venv`, `data/`, the Wikipedia growth cache, or any path that resolves outside the checkout (a symlinked artifact store included), and fails closed when a required artifact is missing. A `--push` that fails partway reports on **stderr**, as one `error: …` line, exactly which repository paths were already uploaded, and exits non-zero; a repository that cannot be created, a missing token and a refused plan take that same single-line boundary instead of a traceback, and the message never claims a partial publish when nothing reached the Hub. The Hub state is never a guess, and the token is never printed.
+`ml_movie_data.publish_hf` publishes the catalog, the sentiment ONNX model and the recommender artifacts to the Hub, plus the four internal gate-metrics JSONs to the **private** `FluxFae/ml-movie-serving-metrics` dataset. It is **dry-run by default**: it prints the exact `local -> repo_path` plan, needs no token and performs no network call. Planning refuses to include a dotenv file, `.git`, `.venv`, `data/`, the Wikipedia growth cache, or any path that resolves outside the checkout (a symlinked artifact store included), and fails closed when a required artifact is missing. A `--push` that fails partway reports on **stderr**, as one `error: …` line, exactly which repository paths were already uploaded, and exits non-zero; a repository that cannot be created, a missing token and a refused plan take that same single-line boundary instead of a traceback, and the message never claims a partial publish when nothing reached the Hub. The Hub state is never a guess, and the token is never printed.
+
+The `metrics` target (`recommender_metrics.json`, `sentiment_metrics.json`, `rag_metrics.json`, `cloudflare_parity.json`) is the only publish that ships `*_metrics.json` figures: it goes to the private dataset, which the push requests as `private` so a missing repository can never be created public. The public targets keep their fixed JSON surface — `config.json` and the tokenizer JSONs for sentiment, no metrics file for the recommender — and tests pin that. The four JSONs are versioned in git (the only files under `artifacts/` that are not ignored) and they are the same files published to the private dataset: `recommender_metrics.json` is pinned by MLOps by sha256, so its bytes must not change on a re-publish.
 
 ```bash
 uv sync --extra dev --extra publish
@@ -116,6 +118,7 @@ uv sync --extra dev --extra publish
 .venv/Scripts/python.exe -m ml_movie_data.publish_hf dataset
 .venv/Scripts/python.exe -m ml_movie_data.publish_hf sentiment
 .venv/Scripts/python.exe -m ml_movie_data.publish_hf recommender
+.venv/Scripts/python.exe -m ml_movie_data.publish_hf metrics
 
 # the real upload: needs HF_TOKEN in the environment, never in the repository
 $env:HF_TOKEN = "hf_..."

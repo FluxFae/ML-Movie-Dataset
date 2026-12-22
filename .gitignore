@@ -1,7 +1,20 @@
 # Local datasets and temporary notes (never commit raw datasets or personal notes)
 data/
 notes_delete_after/
-artifacts/
+
+# Artifacts stay local, except the four gate-metrics JSONs, which are versioned and
+# published to the private FluxFae/ml-movie-serving-metrics dataset (publish_hf metrics).
+artifacts/*
+!artifacts/recommender/
+artifacts/recommender/*
+!artifacts/recommender/recommender_metrics.json
+!artifacts/sentiment/
+artifacts/sentiment/*
+!artifacts/sentiment/sentiment_metrics.json
+!artifacts/rag/
+artifacts/rag/*
+!artifacts/rag/rag_metrics.json
+!artifacts/rag/cloudflare_parity.json
 
 # Python / uv / test caches
 .venv/

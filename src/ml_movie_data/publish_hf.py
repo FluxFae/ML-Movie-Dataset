@@ -1,11 +1,15 @@
 """Publish the exported artifacts to the Hugging Face Hub, dry-run by default.
 
 A publish is two steps that a reviewer can inspect separately. Planning is pure:
-it maps one target (``dataset``, ``sentiment`` or ``recommender``) onto the
-ordered ``(local_path, repo_path)`` upload list plus the target repository id, and
+it maps one target (``dataset``, ``sentiment``, ``recommender`` or ``metrics``)
+onto the ordered ``(local_path, repo_path)`` upload list plus the target
+repository id, and
 it refuses before any network call when a required local file is missing or when a
 path is one of the things that must never leave this machine: a dotenv file,
 ``.git``, ``.venv``, the raw ``data/`` datasets or the Wikipedia plot growth cache.
+The ``metrics`` target is the one exception to "no figures on the Hub": the four
+gate JSONs go to the **private** ``ml-movie-serving-metrics`` dataset, and nothing
+from that target may ever be shipped to a public repository.
 A path that resolves outside the checkout is refused too, because a symlink or a
 ``..`` segment could otherwise ship a file nothing in this repository reviews.
 Pushing takes that plan, requires ``HF_TOKEN`` in the environment and uploads each
@@ -45,6 +49,7 @@ class Target:
     repo_type: str
     repo_name: str
     files: tuple[tuple[str, str], ...]
+    private: bool = False
 
 
 TARGETS: dict[str, Target] = {
@@ -91,6 +96,17 @@ TARGETS: dict[str, Target] = {
             ("docs/DATASET_CARD_RECOMMENDER.md", "README.md"),
         ),
     ),
+    "metrics": Target(
+        repo_type="dataset",
+        repo_name="ml-movie-serving-metrics",
+        private=True,
+        files=(
+            ("artifacts/recommender/recommender_metrics.json", "recommender_metrics.json"),
+            ("artifacts/sentiment/sentiment_metrics.json", "sentiment_metrics.json"),
+            ("artifacts/rag/rag_metrics.json", "rag_metrics.json"),
+            ("artifacts/rag/cloudflare_parity.json", "cloudflare_parity.json"),
+        ),
+    ),
 }
 
 
@@ -110,6 +126,7 @@ class UploadPlan:
     repo_id: str
     repo_type: str
     uploads: tuple[Upload, ...]
+    private: bool = False
 
 
 def _file_count(count: int) -> str:
@@ -228,6 +245,7 @@ def build_plan(
         repo_id=f"{resolve_namespace(namespace)}/{spec.repo_name}",
         repo_type=spec.repo_type,
         uploads=tuple(uploads),
+        private=spec.private,
     )
 
 
@@ -242,8 +260,17 @@ def push_plan(
     """
     resolved = resolve_token(token)
     client = api if api is not None else default_api(resolved)
+    create_kwargs: dict[str, Any] = {
+        "repo_id": plan.repo_id,
+        "repo_type": plan.repo_type,
+        "exist_ok": True,
+    }
+    if plan.private:
+        # Only a repository that does not exist yet is created from this call, and it
+        # must be born private: the metrics target holds internal gate figures.
+        create_kwargs["private"] = True
     try:
-        client.create_repo(repo_id=plan.repo_id, repo_type=plan.repo_type, exist_ok=True)
+        client.create_repo(**create_kwargs)
     except Exception as error:
         raise PushFailed([], plan.repo_id, action="creating repository") from error
     uploaded: list[tuple[str, int]] = []

@@ -1,0 +1,164 @@
+{
+  "generated_at": "2026-12-04T11:07:01.845617+00:00",
+  "model": {
+    "name": "PureSVD",
+    "similarity": "Collaborative Latent Vector",
+    "n_factors": 64,
+    "random_state": 42
+  },
+  "data_summary": {
+    "linked_ratings_total": 33789460,
+    "train_users": 251232,
+    "train_items": 8971,
+    "train_positive_interactions": 13282638,
+    "eval_eligible_users": 242727,
+    "min_positive_rating": 4.0,
+    "min_user_ratings": 10,
+    "min_item_interactions": 50,
+    "min_train_positives": 5,
+    "test_ratio": 0.2
+  },
+  "models": {
+    "popularity_baseline": {
+      "evaluated_users": 10000,
+      "by_k": {
+        "3": {
+          "precision_at_k": 0.0641,
+          "recall_at_k": 0.021521,
+          "ndcg_at_k": 0.068078,
+          "tp": 1923,
+          "fp": 28077,
+          "fn": 124153,
+          "micro_precision": 0.0641,
+          "micro_recall": 0.015253,
+          "catalog_coverage": 0.00836
+        },
+        "5": {
+          "precision_at_k": 0.05928,
+          "recall_at_k": 0.033234,
+          "ndcg_at_k": 0.067329,
+          "tp": 2964,
+          "fp": 47036,
+          "fn": 123112,
+          "micro_precision": 0.05928,
+          "micro_recall": 0.02351,
+          "catalog_coverage": 0.011593
+        },
+        "10": {
+          "precision_at_k": 0.05113,
+          "recall_at_k": 0.056318,
+          "ndcg_at_k": 0.069434,
+          "tp": 5113,
+          "fp": 94887,
+          "fn": 120963,
+          "micro_precision": 0.05113,
+          "micro_recall": 0.040555,
+          "catalog_coverage": 0.016498
+        },
+        "20": {
+          "precision_at_k": 0.043645,
+          "recall_at_k": 0.091867,
+          "ndcg_at_k": 0.077639,
+          "tp": 8729,
+          "fp": 191271,
+          "fn": 117347,
+          "micro_precision": 0.043645,
+          "micro_recall": 0.069236,
+          "catalog_coverage": 0.023743
+        }
+      }
+    },
+    "collaborative_filtering_svd": {
+      "evaluated_users": 10000,
+      "by_k": {
+        "3": {
+          "precision_at_k": 0.1202,
+          "recall_at_k": 0.043362,
+          "ndcg_at_k": 0.128063,
+          "tp": 3606,
+          "fp": 26394,
+          "fn": 122470,
+          "micro_precision": 0.1202,
+          "micro_recall": 0.028602,
+          "catalog_coverage": 0.062423
+        },
+        "5": {
+          "precision_at_k": 0.10862,
+          "recall_at_k": 0.064189,
+          "ndcg_at_k": 0.124901,
+          "tp": 5431,
+          "fp": 44569,
+          "fn": 120645,
+          "micro_precision": 0.10862,
+          "micro_recall": 0.043077,
+          "catalog_coverage": 0.073793
+        },
+        "10": {
+          "precision_at_k": 0.09195,
+          "recall_at_k": 0.103885,
+          "ndcg_at_k": 0.127254,
+          "tp": 9195,
+          "fp": 90805,
+          "fn": 116881,
+          "micro_precision": 0.09195,
+          "micro_recall": 0.072932,
+          "catalog_coverage": 0.092074
+        },
+        "20": {
+          "precision_at_k": 0.07564,
+          "recall_at_k": 0.166091,
+          "ndcg_at_k": 0.140908,
+          "tp": 15128,
+          "fp": 184872,
+          "fn": 110948,
+          "micro_precision": 0.07564,
+          "micro_recall": 0.119991,
+          "catalog_coverage": 0.121168
+        }
+      }
+    }
+  },
+  "relative_lift_pct_by_k": {
+    "3": {
+      "precision_at_k": 87.52,
+      "recall_at_k": 101.49,
+      "ndcg_at_k": 88.11
+    },
+    "5": {
+      "precision_at_k": 83.23,
+      "recall_at_k": 93.14,
+      "ndcg_at_k": 85.51
+    },
+    "10": {
+      "precision_at_k": 79.84,
+      "recall_at_k": 84.46,
+      "ndcg_at_k": 83.27
+    },
+    "20": {
+      "precision_at_k": 73.31,
+      "recall_at_k": 80.8,
+      "ndcg_at_k": 81.49
+    }
+  },
+  "ct_ai_gates": {
+    "temporal_leakage_gate": {
+      "passed": true,
+      "eligible_users": 279577,
+      "train_ratings": 26847741,
+      "test_ratings": 6707887,
+      "per_user_max_train_le_min_test": true,
+      "user_item_overlap_count": 0,
+      "seen_item_leakage_count": 0
+    },
+    "baseline_beat_gate": {
+      "passed": true,
+      "reference_k": 10,
+      "cf_ndcg_at_10": 0.127254,
+      "baseline_ndcg_at_10": 0.069434,
+      "cf_precision_at_10": 0.09195,
+      "baseline_precision_at_10": 0.05113,
+      "cf_recall_at_10": 0.103885,
+      "baseline_recall_at_10": 0.056318
+    }
+  }
+}
