@@ -46,6 +46,13 @@ RECOMMENDER_UPLOADS = [
     ("docs/DATASET_CARD_RECOMMENDER.md", "README.md"),
 ]
 
+METRICS_UPLOADS = [
+    ("artifacts/recommender/recommender_metrics.json", "recommender_metrics.json"),
+    ("artifacts/sentiment/sentiment_metrics.json", "sentiment_metrics.json"),
+    ("artifacts/rag/rag_metrics.json", "rag_metrics.json"),
+    ("artifacts/rag/cloudflare_parity.json", "cloudflare_parity.json"),
+]
+
 
 class RecordingApi:
     """Fake ``HfApi`` that records every call and touches nothing."""
@@ -773,3 +780,77 @@ def test_build_plan_for_recommender_never_ships_a_metrics_file(tmp_path: Path) -
         "data/movie_item_recommendations.parquet",
         "data/movie_latent_vectors.parquet",
     ]
+
+
+def test_build_plan_for_metrics_ships_the_four_gate_json_to_the_private_dataset(
+    tmp_path: Path,
+) -> None:
+    """The gate figures leave the public repos and land in the private serving dataset."""
+    root = _make_root(tmp_path, METRICS_UPLOADS)
+
+    plan = build_plan("metrics", root=root)
+
+    assert plan.repo_id == f"{DEFAULT_NAMESPACE}/ml-movie-serving-metrics"
+    assert plan.repo_type == "dataset"
+    assert plan.private is True
+    assert [
+        (upload.local_path.relative_to(root).as_posix(), upload.repo_path)
+        for upload in plan.uploads
+    ] == METRICS_UPLOADS
+
+
+def test_push_plan_asks_the_hub_for_a_private_metrics_repository(tmp_path: Path) -> None:
+    """A missing metrics repo must never be created public: the request says private."""
+    root = _make_root(tmp_path, METRICS_UPLOADS)
+    plan = build_plan("metrics", root=root)
+    api = RecordingApi()
+
+    push_plan(plan, token=TOKEN, api=api)
+
+    assert api.call_names() == ["create_repo"] + ["upload_file"] * len(METRICS_UPLOADS)
+    assert api.calls[0][1] == {
+        "repo_id": f"{DEFAULT_NAMESPACE}/ml-movie-serving-metrics",
+        "repo_type": "dataset",
+        "exist_ok": True,
+        "private": True,
+    }
+    assert [repo_path for _local, repo_path in api.uploaded()] == [
+        repo for _local, repo in METRICS_UPLOADS
+    ]
+
+
+@pytest.mark.parametrize(
+    ("target", "repo_id", "repo_type", "uploads"),
+    [
+        ("dataset", f"{DEFAULT_NAMESPACE}/ml-movie-catalog-2026", "dataset", DATASET_UPLOADS),
+        (
+            "sentiment",
+            f"{DEFAULT_NAMESPACE}/movie-review-sentiment-onnx-int8",
+            "model",
+            SENTIMENT_UPLOADS,
+        ),
+        (
+            "recommender",
+            f"{DEFAULT_NAMESPACE}/ml-movie-recommender-2026",
+            "dataset",
+            RECOMMENDER_UPLOADS,
+        ),
+    ],
+)
+def test_push_plan_never_asks_for_a_private_public_target(
+    tmp_path: Path, target: str, repo_id: str, repo_type: str, uploads: list[tuple[str, str]]
+) -> None:
+    """The private flag belongs to the metrics target alone: a public create call is unchanged."""
+    root = _make_root(tmp_path, uploads)
+    api = RecordingApi()
+
+    push_plan(build_plan(target, root=root), token=TOKEN, api=api)
+
+    assert api.calls[0][1] == {"repo_id": repo_id, "repo_type": repo_type, "exist_ok": True}
+
+
+def test_build_plan_for_metrics_fails_closed_when_one_gate_json_is_missing(tmp_path: Path) -> None:
+    root = _make_root(tmp_path, METRICS_UPLOADS[:-1])
+
+    with pytest.raises(ValueError, match=r"cloudflare_parity\.json"):
+        build_plan("metrics", root=root)

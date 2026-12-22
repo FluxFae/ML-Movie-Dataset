@@ -1,0 +1,71 @@
+{
+  "generated_at": "2026-12-09T14:08:44.272988+00:00",
+  "models": {
+    "local": "hf:google/embeddinggemma-2@f9972ac22e696a105c482202646979e33e4b5a1e",
+    "cloudflare": "@cf/google/embeddinggemma-2"
+  },
+  "sample": {
+    "queries": 200,
+    "documents": 200,
+    "total": 400,
+    "seed": 20261204
+  },
+  "cosine": {
+    "mean": 0.999975,
+    "min": 0.999856
+  },
+  "top_k": {
+    "k": 5,
+    "min_matches": 4,
+    "agreement_rate": 1.0,
+    "passed_queries": 200,
+    "total_queries": 200
+  },
+  "thresholds": {
+    "mean_cosine": 0.99,
+    "min_cosine": 0.95,
+    "top_k_agreement": 0.9,
+    "k": 5,
+    "min_matches": 4
+  },
+  "failing_samples": [],
+  "worst_samples": [
+    {
+      "kind": "document",
+      "index": 108,
+      "tmdb_id": 11619,
+      "label": "tmdb_id 11619",
+      "cosine": 0.9998564231062346
+    },
+    {
+      "kind": "document",
+      "index": 125,
+      "tmdb_id": 398978,
+      "label": "tmdb_id 398978",
+      "cosine": 0.9999096402786936
+    },
+    {
+      "kind": "document",
+      "index": 171,
+      "tmdb_id": 5123,
+      "label": "tmdb_id 5123",
+      "cosine": 0.9999210019387283
+    },
+    {
+      "kind": "document",
+      "index": 54,
+      "tmdb_id": 438631,
+      "label": "tmdb_id 438631",
+      "cosine": 0.9999222176271787
+    },
+    {
+      "kind": "document",
+      "index": 45,
+      "tmdb_id": 9279,
+      "label": "tmdb_id 9279",
+      "cosine": 0.9999334357642302
+    }
+  ],
+  "failed_thresholds": [],
+  "passed": true
+}
