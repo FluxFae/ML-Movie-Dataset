@@ -11,27 +11,14 @@ presentation.
 
 ---
 
-## In the application
-
-<p><!-- TODO: replace each placeholder with a real screenshot in docs/images/ --></p>
-
-> **Screenshot pending** — *Plot RAG chat*: a grounded answer about a film's ending, next to the inspector
-> that shows the exact retrieved chunks with their cosine scores.
-
-> **Screenshot pending** — *Review sentiment*: a user critique scored Positive/Negative with confidence, next
-> to the 25,000-review confusion matrix.
-
-> **Screenshot pending** — *Recommender evaluation*: Precision@5 / Recall@5 / NDCG@5 with the explainability
-> breakdown behind a recommended title.
-
 ## What is inside
 
-| Component | What it does | Where it lives | Status |
-|---|---|---|---|
-| **ML Movie Catalog** | 85,600 movies joined across MovieLens, CMU Movie Summary Corpus and Wikipedia, with per-row licence provenance | [Hugging Face dataset](https://huggingface.co/datasets/FluxFae/ml-movie-catalog-2026) | Published, `1.0.0` |
-| **Plot RAG** | 19,209 embedded plot chunks over the 5,000 most-rated films, served from pgvector | Neon Postgres, alias `mmd-prod` | Live |
-| **Sentiment** | Binary review classifier exported to ONNX INT8 | [Hugging Face model](https://huggingface.co/FluxFae/movie-review-sentiment-onnx-int8) | Published |
-| **Recommender** | PureSVD latent factors with a temporal per-user holdout, exported for serving | [Hugging Face dataset](https://huggingface.co/datasets/FluxFae/ml-movie-recommender-2026) | Published |
+| Component | What it does | Where it lives |
+|---|---|---|
+| **ML Movie Catalog** | 85,600 movies joined across MovieLens, CMU Movie Summary Corpus and Wikipedia, with per-row licence provenance | [Hugging Face dataset](https://huggingface.co/datasets/FluxFae/ml-movie-catalog-2026) |
+| **Plot RAG** | 19,209 embedded plot chunks over the 5,000 most-rated films, served from pgvector | Built by this repository ([pipeline guide](docs/PIPELINE.md)) |
+| **Sentiment** | Binary review classifier exported to ONNX INT8 | [Hugging Face model](https://huggingface.co/FluxFae/movie-review-sentiment-onnx-int8) |
+| **Recommender** | PureSVD latent factors with a temporal per-user holdout, exported for serving | [Hugging Face dataset](https://huggingface.co/datasets/FluxFae/ml-movie-recommender-2026) |
 
 ## The dataset
 
@@ -63,13 +50,8 @@ the actual plot text instead of a hallucination.
 - **Embeddings**: `google/embeddinggemma-2`, 768 dimensions, L2-normalised, using the model card's own
   retrieval prompts. Vectors are computed in fp32 because bf16 made a document's vector depend on its batch
   composition.
-- **Storage**: Neon pgvector with generation/alias promotion — a generation that fails its gate is never
-  promoted.
 - **Measured retrieval quality** over 200 self-retrieval cases: recall@3 **0.790**, recall@5 **0.830**,
   recall@10 **0.865**, MRR **0.7576**.
-- **Cross-provider parity**: the same corpus embedded through Cloudflare Workers AI
-  (`@cf/google/embeddinggemma-2`) agrees with the local encoder at mean cosine **0.999975**, minimum
-  **0.999856**, top-5 agreement **1.000000**.
 
 ## Sentiment
 
@@ -84,10 +66,6 @@ without a GPU.
   — MIT, 190 MB INT8, CPU only. Download it and run it with `onnxruntime`, or read the card there.
 - Model card: [docs/MODEL_CARD.md](docs/MODEL_CARD.md). The same text is published as the README of the
   Hub repo, so the two stay in sync.
-- The application serves it from the separate MLOps service, which bakes `model_int8.onnx` into its own
-  container. [`spaces/sentiment`](spaces/sentiment) is a standalone community demo — a FastAPI service
-  exposing `/health`, `/metrics`, `/predict` and `/predict/batch` — that packages the same model for
-  sharing; it is not part of this project's pipeline or serving path.
 
 ## Recommender
 
@@ -97,7 +75,7 @@ with it.
 - Temporal per-user holdout over **10,000 evaluated users**, with popularity as the baseline it must beat.
 - **NDCG@10 0.127254 vs 0.069434** for popularity (**+83.27%**); **Precision@10 0.09195 vs 0.05113**
   (**+79.84%**).
-- Exported as Neon-ready item vectors and similarity tables.
+- Exported as item vectors and precomputed similarity tables for serving.
 - **Published on the Hugging Face Hub**:
   [`FluxFae/ml-movie-recommender-2026`](https://huggingface.co/datasets/FluxFae/ml-movie-recommender-2026)
   — CC-BY-NC-4.0, two Parquet tables: 8,971 items × 64 latent factors and 179,420 precomputed
@@ -105,12 +83,6 @@ with it.
   `load_dataset`.
 - Dataset card: [docs/DATASET_CARD_RECOMMENDER.md](docs/DATASET_CARD_RECOMMENDER.md). The same text is
   published as the README of the Hub repo, so the two stay in sync.
-
-## The application
-
-The chat, the critique scoring and the recommendation panels are built in a separate repository:
-**[FluxFae/ML-Movie-Recommender](https://github.com/FluxFae/ML-Movie-Recommender)**. This repository owns
-the data, the models and the vector index that it consumes.
 
 ## Running the pipeline yourself
 
@@ -139,6 +111,10 @@ model weights.
 
 ## Built with
 
+The chat, the critique scoring and the recommendation panels are built in a separate repository:
+**[FluxFae/ML-Movie-Recommender](https://github.com/FluxFae/ML-Movie-Recommender)**. This repository owns
+the data, the models and the vector index that it consumes.
+
 This repository was built together with **[Gentle Shell](https://github.com/Gentleman-Programming/gentle-shell)**,
 an agent harness for disciplined, reviewable engineering work. What it changed is how the work was done, not
 what the models are: every feature started from a written specification, landed as small reviewable work
@@ -148,3 +124,7 @@ finished before it ran.
 
 If you are building MLOps work of your own and want that same discipline around an agent, the harness is
 worth a look.
+
+<a href="https://github.com/Gentleman-Programming/gentle-ai">
+  <img width="220" src="https://raw.githubusercontent.com/Gentleman-Programming/gentle-ai/main/docs/assets/brand/built-with-gentle-ai.png" alt="Built with Gentle-AI" />
+</a>
