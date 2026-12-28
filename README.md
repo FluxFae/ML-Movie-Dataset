@@ -109,6 +109,10 @@ The published sentiment model is **MIT**; the dataset is **CC-BY-SA-4.0**. They 
 separate terms — the model licence does not extend to the catalog, and the catalog licence does not cover the
 model weights.
 
+The source code in this repository is **MIT** (see [LICENSE](LICENSE)). That code licence covers the pipeline
+and tooling only: it does not extend to the published datasets or the model weights, which keep the terms
+described above and in their cards.
+
 ## Built with
 
 The chat, the critique scoring and the recommendation panels are built in a separate repository:
